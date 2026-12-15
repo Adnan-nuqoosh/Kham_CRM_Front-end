@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { Heart, Minus, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { Code128Barcode } from "@/components/code128-barcode";
+import { printBarcodeLabels } from "@/lib/barcode/print-labels";
 import { formatMoney } from "@/lib/money";
 import {
   friendlyApiError,
@@ -292,6 +294,39 @@ export default function ProductPage() {
             </div>
           ) : product.size ? (
             <p className="mt-4 text-xs text-muted">{product.size}</p>
+          ) : null}
+
+          {selectedVariant?.barcode ? (
+            <div className="mt-6 max-w-xs rounded-xl border border-border bg-paper p-4">
+              <p className="text-[11px] uppercase tracking-[0.16em] text-muted">
+                {locale === "ar" ? "الباركود" : "Barcode"}
+              </p>
+              <Code128Barcode
+                value={selectedVariant.barcode}
+                className="mt-3 w-full"
+              />
+              {selectedVariant.sku ? (
+                <p className="mt-2 text-xs text-muted">
+                  SKU {selectedVariant.sku}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="mt-3 text-xs uppercase tracking-[0.14em] text-olive"
+                onClick={() =>
+                  printBarcodeLabels([
+                    {
+                      title: name,
+                      subtitle: selectedVariant.title || undefined,
+                      sku: selectedVariant.sku ?? undefined,
+                      value: selectedVariant.barcode ?? "",
+                    },
+                  ])
+                }
+              >
+                {locale === "ar" ? "طباعة الملصق" : "Print label"}
+              </button>
+            </div>
           ) : null}
 
           <div className="mt-8 flex flex-wrap items-center gap-3">
