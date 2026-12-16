@@ -8,6 +8,7 @@ export {
   getStoreToken,
   setStoreToken,
   mediaUrl,
+  PRODUCT_IMAGE_PLACEHOLDER,
 } from "./client";
 export { storeApi } from "./store";
 export { friendlyApiError } from "./errors";

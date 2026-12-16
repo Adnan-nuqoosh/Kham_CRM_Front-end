@@ -15,6 +15,7 @@ import {
   mapIngredient,
   mapProduct,
   mapRitual,
+  productMatchesQuery,
   friendlyApiError,
   storeApi,
   type StorefrontHomepageSection,
@@ -204,16 +205,9 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
 
   const searchProducts = useCallback(
     (q: string) => {
-      const s = q.trim().toLowerCase();
+      const s = q.trim();
       if (!s) return [];
-      return products.filter((p) => {
-        return (
-          p.name.toLowerCase().includes(s) ||
-          p.description.toLowerCase().includes(s) ||
-          p.brandName.toLowerCase().includes(s) ||
-          p.ingredients.some((i) => i.toLowerCase().includes(s))
-        );
-      });
+      return products.filter((p) => productMatchesQuery(p, s));
     },
     [products],
   );

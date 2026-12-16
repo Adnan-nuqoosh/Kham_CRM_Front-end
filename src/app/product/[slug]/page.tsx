@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { Heart, Minus, Plus } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { Code128Barcode } from "@/components/code128-barcode";
+import { printBarcodeLabels } from "@/lib/barcode/print-labels";
 import { formatMoney } from "@/lib/money";
 import {
   friendlyApiError,
@@ -181,6 +183,20 @@ export default function ProductPage() {
   const compareAt = selectedVariant?.compareAt ?? product.compareAtEgp;
   const inStock = selectedVariant?.inStock ?? product.inStock;
   const canAdd = Boolean(selectedVariant?.id) && inStock;
+  const variantDetails = [
+    {
+      label: locale === "ar" ? "السعة" : "Capacity",
+      value: selectedVariant?.capacity,
+    },
+    {
+      label: locale === "ar" ? "الرائحة" : "Scent",
+      value: selectedVariant?.scent,
+    },
+    {
+      label: locale === "ar" ? "اللون" : "Color",
+      value: selectedVariant?.color,
+    },
+  ].filter((row) => Boolean(row.value));
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6">
@@ -199,11 +215,11 @@ export default function ProductPage() {
       </p>
       <div className="mt-8 grid gap-10 lg:grid-cols-2">
         <div className="space-y-3">
-          <div className="overflow-hidden rounded-xl bg-paper">
+          <div className="overflow-hidden rounded-xl bg-sand">
             <img
               src={gallery[activeImage]?.url || product.image}
               alt={gallery[activeImage]?.alt || name}
-              className="aspect-square w-full object-cover"
+              className="aspect-square w-full bg-sand object-cover"
             />
           </div>
           {gallery.length > 1 ? (
@@ -271,6 +287,19 @@ export default function ProductPage() {
             </p>
           )}
 
+          {variantDetails.length ? (
+            <dl className="mt-6 grid max-w-xs gap-3">
+              {variantDetails.map((row) => (
+                <div key={row.label}>
+                  <dt className="text-[11px] uppercase tracking-[0.16em] text-muted">
+                    {row.label}
+                  </dt>
+                  <dd className="mt-1 text-sm text-ink">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+
           {product.variants.length > 1 ? (
             <div className="mt-6 max-w-xs">
               <p className="text-[11px] uppercase tracking-[0.16em] text-muted">
@@ -290,8 +319,41 @@ export default function ProductPage() {
                 }))}
               />
             </div>
-          ) : product.size ? (
+          ) : product.size && !variantDetails.some((row) => row.value === product.size) ? (
             <p className="mt-4 text-xs text-muted">{product.size}</p>
+          ) : null}
+
+          {selectedVariant?.barcode ? (
+            <div className="mt-6 max-w-xs rounded-xl border border-border bg-paper p-4">
+              <p className="text-[11px] uppercase tracking-[0.16em] text-muted">
+                {locale === "ar" ? "الباركود" : "Barcode"}
+              </p>
+              <Code128Barcode
+                value={selectedVariant.barcode}
+                className="mt-3 w-full"
+              />
+              {selectedVariant.sku ? (
+                <p className="mt-2 text-xs text-muted">
+                  SKU {selectedVariant.sku}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="mt-3 text-xs uppercase tracking-[0.14em] text-olive"
+                onClick={() =>
+                  printBarcodeLabels([
+                    {
+                      title: name,
+                      subtitle: selectedVariant.title || undefined,
+                      sku: selectedVariant.sku ?? undefined,
+                      value: selectedVariant.barcode ?? "",
+                    },
+                  ])
+                }
+              >
+                {locale === "ar" ? "طباعة الملصق" : "Print label"}
+              </button>
+            </div>
           ) : null}
 
           <div className="mt-8 flex flex-wrap items-center gap-3">

@@ -21,7 +21,10 @@ export type StorefrontLocale = "en" | "ar";
 export type StorefrontVariant = {
   id: number;
   sku?: string | null;
+  barcode?: string | null;
   title?: string | null;
+  option_values?: Record<string, unknown> | null;
+  weight_grams?: number | null;
   price?: string | number | null;
   compare_at_price?: string | number | null;
   available_qty?: number;

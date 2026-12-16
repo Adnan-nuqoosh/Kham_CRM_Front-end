@@ -1,4 +1,10 @@
-import { ApiClientError, getStoreLocale, storeApi, mediaUrl } from "./api";
+import {
+  ApiClientError,
+  getStoreLocale,
+  storeApi,
+  mediaUrl,
+  PRODUCT_IMAGE_PLACEHOLDER,
+} from "./api";
 import type { CartLine } from "./store";
 import type { StorefrontProduct, StorefrontVariant } from "./api/types";
 import type { Locale } from "./money";
@@ -79,9 +85,9 @@ export async function syncCartForMarket(
 
     const variants = product.variants ?? [];
     const image =
-      mediaUrl(
-        product.media?.[0]?.url || product.image_url || slugLines[0]?.image,
-      ) || slugLines[0]?.image;
+      mediaUrl(product.media?.[0]?.url || product.image_url) ||
+      slugLines[0]?.image ||
+      PRODUCT_IMAGE_PLACEHOLDER;
 
     for (const line of slugLines) {
       const chosen = pickVariant(variants, line.variantId);

@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, Search, X } from "lucide-react";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { findProductByCode, productMatchesQuery } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog-data";
 import { useShop } from "@/lib/store";
 import { ProductCard } from "@/components/product-card";
@@ -58,10 +59,11 @@ function ShopContent() {
   const { categories, brands, products, loading, error } = useCatalog();
   const [sort, setSort] = useState(sortQ ?? "featured");
   const [query, setQuery] = useState(qParam);
-  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(Boolean(category));
   const [brandOpen, setBrandOpen] = useState(false);
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [showAllBrands, setShowAllBrands] = useState(false);
+  const [openParents, setOpenParents] = useState<number[]>([]);
 
   useEffect(() => {
     setQuery(qParam);
@@ -90,15 +92,7 @@ function ShopContent() {
     if (brand) next = next.filter((p) => p.brand === brand);
     const term = query.trim().toLowerCase();
     if (term) {
-      next = next.filter((p) => {
-        return (
-          p.name.toLowerCase().includes(term) ||
-          p.nameAr.toLowerCase().includes(term) ||
-          p.brandName.toLowerCase().includes(term) ||
-          p.categoryName.toLowerCase().includes(term) ||
-          p.description.toLowerCase().includes(term)
-        );
-      });
+      next = next.filter((p) => productMatchesQuery(p, term));
     }
     if (sort === "price-asc") next.sort((a, b) => a.priceEgp - b.priceEgp);
     else if (sort === "price-desc") next.sort((a, b) => b.priceEgp - a.priceEgp);
@@ -158,9 +152,34 @@ function ShopContent() {
         : br.name
       : "Shop";
 
+  const parentCategories = useMemo(
+    () => categories.filter((c) => c.parentId == null),
+    [categories],
+  );
+  const childrenByParent = useMemo(() => {
+    const grouped = new Map<number, typeof categories>();
+    for (const item of categories) {
+      if (item.parentId == null) continue;
+      const list = grouped.get(item.parentId) ?? [];
+      list.push(item);
+      grouped.set(item.parentId, list);
+    }
+    return grouped;
+  }, [categories]);
+
+  useEffect(() => {
+    if (!category) return;
+    setCategoryOpen(true);
+    const current = categories.find((c) => c.id === category);
+    if (current?.parentId == null) return;
+    setOpenParents((open) =>
+      open.includes(current.parentId!) ? open : [...open, current.parentId!],
+    );
+  }, [category, categories]);
+
   const visibleCategories = showAllCategories
-    ? categories
-    : categories.slice(0, FILTER_PREVIEW);
+    ? parentCategories
+    : parentCategories.slice(0, FILTER_PREVIEW);
   const visibleBrands = showAllBrands
     ? brands
     : brands.slice(0, FILTER_PREVIEW);
@@ -256,8 +275,29 @@ function ShopContent() {
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  const code = e.currentTarget.value.trim();
+                  const exact = findProductByCode(products, code);
+                  if (exact) {
+                    router.push(`/product/${exact.slug}`);
+                    return;
+                  }
+                  router.replace(
+                    shopHref({
+                      category,
+                      brand,
+                      q: code || undefined,
+                      perPage: pageSize,
+                      page: 1,
+                    }),
+                  );
+                }}
                 placeholder={
-                  locale === "ar" ? "ابحث عن منتجات…" : "Search products…"
+                  locale === "ar"
+                    ? "ابحث أو امسح الباركود"
+                    : "Search or scan a barcode"
                 }
                 className="h-10 w-full rounded-full border border-border bg-paper pe-9 ps-9 text-sm text-ink outline-none placeholder:text-muted focus:border-olive/40"
               />
@@ -297,13 +337,13 @@ function ShopContent() {
                 )}
               >
                 <div className="min-w-0 overflow-hidden">
-                  <div className="pb-5 pe-1">
+                  <div className="pb-5 pe-1 ps-1">
                     <ul className="space-y-1">
                       <li>
                         <Link
                           href={shopHref({ ...hrefBase, category: undefined })}
                           className={cn(
-                            "block truncate text-sm",
+                            "block truncate py-0.5 text-sm",
                             !category
                               ? "font-medium text-ink"
                               : "text-muted hover:text-ink",
@@ -312,23 +352,89 @@ function ShopContent() {
                           All
                         </Link>
                       </li>
-                      {visibleCategories.map((c) => (
-                        <li key={c.id}>
-                          <Link
-                            href={shopHref({ ...hrefBase, category: c.id })}
-                            className={cn(
-                              "block truncate text-sm",
-                              category === c.id
-                                ? "font-medium text-ink"
-                                : "text-muted hover:text-ink",
-                            )}
-                          >
-                            {locale === "ar" ? c.labelAr : c.label}
-                          </Link>
-                        </li>
-                      ))}
+                      {visibleCategories.map((c) => {
+                        const children = childrenByParent.get(c.categoryId) ?? [];
+                        const expanded = openParents.includes(c.categoryId);
+                        const label = locale === "ar" ? c.labelAr : c.label;
+                        return (
+                          <li key={c.id}>
+                            <div className="flex items-center gap-2">
+                              <Link
+                                href={shopHref({ ...hrefBase, category: c.id })}
+                                onClick={() => {
+                                  if (children.length === 0) return;
+                                  setOpenParents((open) =>
+                                    open.includes(c.categoryId)
+                                      ? open
+                                      : [...open, c.categoryId],
+                                  );
+                                }}
+                                className={cn(
+                                  "min-w-0 flex-1 truncate py-0.5 text-sm",
+                                  category === c.id
+                                    ? "font-medium text-ink"
+                                    : "text-muted hover:text-ink",
+                                )}
+                              >
+                                {label}
+                              </Link>
+                              {children.length > 0 ? (
+                                <button
+                                  type="button"
+                                  aria-expanded={expanded}
+                                  aria-label={
+                                    expanded
+                                      ? `Hide ${label} subcategories`
+                                      : `Show ${label} subcategories`
+                                  }
+                                  onClick={() =>
+                                    setOpenParents((open) =>
+                                      open.includes(c.categoryId)
+                                        ? open.filter((id) => id !== c.categoryId)
+                                        : [...open, c.categoryId],
+                                    )
+                                  }
+                                  className="grid size-6 shrink-0 place-items-center rounded-full text-muted hover:bg-sand hover:text-ink"
+                                >
+                                  {expanded ? (
+                                    <Minus className="size-3.5" strokeWidth={1.6} />
+                                  ) : (
+                                    <Plus className="size-3.5" strokeWidth={1.6} />
+                                  )}
+                                </button>
+                              ) : null}
+                            </div>
+                            <div
+                              className={cn(
+                                "grid min-w-0 transition-[grid-template-rows] duration-300 ease-out",
+                                expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
+                              )}
+                            >
+                              <div className="min-w-0 overflow-hidden">
+                                <ul className="mt-1 space-y-1 ps-5">
+                                  {children.map((child) => (
+                                    <li key={child.id}>
+                                      <Link
+                                        href={shopHref({ ...hrefBase, category: child.id })}
+                                        className={cn(
+                                          "block truncate py-0.5 text-sm",
+                                          category === child.id
+                                            ? "font-medium text-ink"
+                                            : "text-muted hover:text-ink",
+                                        )}
+                                      >
+                                        {locale === "ar" ? child.labelAr : child.label}
+                                      </Link>
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
-                    {categories.length > FILTER_PREVIEW ? (
+                    {parentCategories.length > FILTER_PREVIEW ? (
                       <button
                         type="button"
                         onClick={() => setShowAllCategories((v) => !v)}
@@ -336,7 +442,7 @@ function ShopContent() {
                       >
                         {showAllCategories
                           ? "Show less"
-                          : `More (+${categories.length - FILTER_PREVIEW})`}
+                          : `More (+${parentCategories.length - FILTER_PREVIEW})`}
                       </button>
                     ) : null}
                   </div>

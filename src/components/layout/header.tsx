@@ -174,6 +174,7 @@ export function Header() {
   const locale = useShop((s) => s.locale);
   const copy = t(locale);
   const { categories } = useCatalog();
+  const menuCategories = categories.filter((c) => c.parentId == null);
   const { openSearch, openMenu } = useShopOpen();
   const [shopOpen, setShopOpen] = useState(false);
 
@@ -211,7 +212,7 @@ export function Header() {
                         Categories
                       </p>
                       <div className="grid grid-cols-2 gap-1">
-                        {categories.map((c) => (
+                        {menuCategories.map((c) => (
                           <Link
                             key={c.id}
                             href={`/shop?category=${c.id}`}

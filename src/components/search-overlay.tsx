@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { findProductByCode } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog-data";
 import { t } from "@/lib/i18n";
 import { useShop } from "@/lib/store";
@@ -14,7 +15,7 @@ export function SearchOverlay() {
   const locale = useShop((s) => s.locale);
   const copy = t(locale);
   const router = useRouter();
-  const { brands, searchProducts } = useCatalog();
+  const { brands, products, searchProducts } = useCatalog();
 
   useEffect(() => {
     const on = () => setOpen(true);
@@ -55,7 +56,12 @@ export function SearchOverlay() {
           className="flex items-center gap-3 border-b border-border px-5 py-4"
           onSubmit={(e) => {
             e.preventDefault();
+            const exact = findProductByCode(products, q);
             setOpen(false);
+            if (exact) {
+              router.push(`/product/${exact.slug}`);
+              return;
+            }
             router.push(`/search?q=${encodeURIComponent(q)}`);
           }}
         >
@@ -64,7 +70,9 @@ export function SearchOverlay() {
             autoFocus
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={copy.search}
+            placeholder={
+              locale === "ar" ? "ابحث أو امسح الباركود" : "Search or scan a barcode"
+            }
             className="h-11 flex-1 bg-transparent text-base outline-none placeholder:text-muted"
           />
           <button

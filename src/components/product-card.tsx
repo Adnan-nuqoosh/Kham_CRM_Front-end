@@ -51,7 +51,7 @@ export function ProductCard({
 
   return (
     <article className={cn("group relative flex flex-col", className)}>
-      <div className="relative overflow-hidden rounded-lg bg-paper">
+      <div className="relative overflow-hidden rounded-lg bg-sand">
         <Link
           href={`/product/${product.slug}`}
           className="relative block aspect-square"
@@ -60,7 +60,7 @@ export function ProductCard({
             src={product.image}
             alt={name}
             className={cn(
-              "size-full object-cover transition-all duration-500 ease-out group-hover:scale-[1.03]",
+              "size-full bg-sand object-cover transition-all duration-500 ease-out group-hover:scale-[1.03]",
               product.hoverImage && "group-hover:opacity-0",
             )}
           />
