@@ -115,7 +115,7 @@ export function CartDrawer() {
                   <Link
                     href={`/product/${line.slug}`}
                     onClick={() => setOpen(false)}
-                    className="size-20 shrink-0 overflow-hidden rounded-md bg-cream"
+                    className="size-20 shrink-0 overflow-hidden rounded-md bg-sand"
                   >
                     <img
                       src={line.image}

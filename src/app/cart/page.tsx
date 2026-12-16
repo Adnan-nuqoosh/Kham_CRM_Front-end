@@ -34,7 +34,7 @@ export default function CartPage() {
               <li key={line.variantId} className="flex gap-4 py-5">
                 <Link
                   href={`/product/${line.slug}`}
-                  className="size-24 shrink-0 overflow-hidden rounded-md bg-paper"
+                  className="size-24 shrink-0 overflow-hidden rounded-md bg-sand"
                 >
                   <img
                     src={line.image}

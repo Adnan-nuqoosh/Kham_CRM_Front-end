@@ -183,6 +183,20 @@ export default function ProductPage() {
   const compareAt = selectedVariant?.compareAt ?? product.compareAtEgp;
   const inStock = selectedVariant?.inStock ?? product.inStock;
   const canAdd = Boolean(selectedVariant?.id) && inStock;
+  const variantDetails = [
+    {
+      label: locale === "ar" ? "السعة" : "Capacity",
+      value: selectedVariant?.capacity,
+    },
+    {
+      label: locale === "ar" ? "الرائحة" : "Scent",
+      value: selectedVariant?.scent,
+    },
+    {
+      label: locale === "ar" ? "اللون" : "Color",
+      value: selectedVariant?.color,
+    },
+  ].filter((row) => Boolean(row.value));
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-10 sm:px-6">
@@ -201,11 +215,11 @@ export default function ProductPage() {
       </p>
       <div className="mt-8 grid gap-10 lg:grid-cols-2">
         <div className="space-y-3">
-          <div className="overflow-hidden rounded-xl bg-paper">
+          <div className="overflow-hidden rounded-xl bg-sand">
             <img
               src={gallery[activeImage]?.url || product.image}
               alt={gallery[activeImage]?.alt || name}
-              className="aspect-square w-full object-cover"
+              className="aspect-square w-full bg-sand object-cover"
             />
           </div>
           {gallery.length > 1 ? (
@@ -273,6 +287,19 @@ export default function ProductPage() {
             </p>
           )}
 
+          {variantDetails.length ? (
+            <dl className="mt-6 grid max-w-xs gap-3">
+              {variantDetails.map((row) => (
+                <div key={row.label}>
+                  <dt className="text-[11px] uppercase tracking-[0.16em] text-muted">
+                    {row.label}
+                  </dt>
+                  <dd className="mt-1 text-sm text-ink">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+
           {product.variants.length > 1 ? (
             <div className="mt-6 max-w-xs">
               <p className="text-[11px] uppercase tracking-[0.16em] text-muted">
@@ -292,7 +319,7 @@ export default function ProductPage() {
                 }))}
               />
             </div>
-          ) : product.size ? (
+          ) : product.size && !variantDetails.some((row) => row.value === product.size) ? (
             <p className="mt-4 text-xs text-muted">{product.size}</p>
           ) : null}
 

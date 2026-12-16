@@ -126,11 +126,14 @@ export async function apiRequest<T>(
   return json;
 }
 
-/** Resolve API media paths that may be relative. */
+/** Neutral stand-in for a product that has no photo. */
+export const PRODUCT_IMAGE_PLACEHOLDER = "/images/placeholder.svg";
+
+/** Resolve API media paths that may be relative. Empty paths stay empty. */
 export function mediaUrl(path?: string | null): string {
-  if (!path) return "/images/products/serum.jpg";
+  if (!path) return "";
   const value = String(path).trim();
-  if (!value) return "/images/products/serum.jpg";
+  if (!value) return "";
 
   // Demo catalog assets live in the storefront `public/images` folder.
   const imagesIdx = value.indexOf("/images/");

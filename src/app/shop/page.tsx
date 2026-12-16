@@ -6,7 +6,6 @@ import { ChevronDown, ChevronLeft, ChevronRight, Minus, Plus, Search, X } from "
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { findProductByCode, productMatchesQuery } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog-data";
-import { BarcodeScanButton } from "@/components/barcode-scan-button";
 import { useShop } from "@/lib/store";
 import { ProductCard } from "@/components/product-card";
 import { Select } from "@/components/ui/select";
@@ -60,7 +59,7 @@ function ShopContent() {
   const { categories, brands, products, loading, error } = useCatalog();
   const [sort, setSort] = useState(sortQ ?? "featured");
   const [query, setQuery] = useState(qParam);
-  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [categoryOpen, setCategoryOpen] = useState(Boolean(category));
   const [brandOpen, setBrandOpen] = useState(false);
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [showAllBrands, setShowAllBrands] = useState(false);
@@ -170,6 +169,7 @@ function ShopContent() {
 
   useEffect(() => {
     if (!category) return;
+    setCategoryOpen(true);
     const current = categories.find((c) => c.id === category);
     if (current?.parentId == null) return;
     setOpenParents((open) =>
@@ -265,66 +265,53 @@ function ShopContent() {
       <div className="mt-6 grid items-start gap-10 lg:grid-cols-[220px_1fr]">
         <aside className="scrollbar-theme overflow-x-hidden lg:sticky lg:top-28 lg:self-start lg:max-h-[calc(100dvh-8rem)] lg:overflow-y-auto">
           <div className="min-w-0 overflow-x-hidden">
-            <div className="mb-2 flex items-center gap-2">
-              <label className="relative block min-w-0 flex-1">
-                <span className="sr-only">Search products</span>
-                <Search
-                  className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted"
-                  strokeWidth={1.5}
-                />
-                <input
-                  type="search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key !== "Enter") return;
-                    e.preventDefault();
-                    const code = e.currentTarget.value.trim();
-                    const exact = findProductByCode(products, code);
-                    if (exact) {
-                      router.push(`/product/${exact.slug}`);
-                      return;
-                    }
-                    router.replace(
-                      shopHref({
-                        category,
-                        brand,
-                        q: code || undefined,
-                        perPage: pageSize,
-                        page: 1,
-                      }),
-                    );
-                  }}
-                  placeholder={
-                    locale === "ar"
-                      ? "ابحث أو امسح الباركود"
-                      : "Search or scan a barcode"
-                  }
-                  className="h-10 w-full rounded-full border border-border bg-paper pe-9 ps-9 text-sm text-ink outline-none placeholder:text-muted focus:border-olive/40"
-                />
-                {query ? (
-                  <button
-                    type="button"
-                    aria-label="Clear search"
-                    onClick={() => setQuery("")}
-                    className="absolute end-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-sand hover:text-ink"
-                  >
-                    <X className="size-3.5" strokeWidth={1.6} />
-                  </button>
-                ) : null}
-              </label>
-              <BarcodeScanButton
-                label={locale === "ar" ? "مسح الباركود" : "Scan barcode"}
-                onScan={(code) => {
+            <label className="relative mb-2 block">
+              <span className="sr-only">Search products</span>
+              <Search
+                className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-muted"
+                strokeWidth={1.5}
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter") return;
+                  e.preventDefault();
+                  const code = e.currentTarget.value.trim();
                   const exact = findProductByCode(products, code);
                   if (exact) {
                     router.push(`/product/${exact.slug}`);
                     return;
                   }
-                  setQuery(code);
+                  router.replace(
+                    shopHref({
+                      category,
+                      brand,
+                      q: code || undefined,
+                      perPage: pageSize,
+                      page: 1,
+                    }),
+                  );
                 }}
+                placeholder={
+                  locale === "ar"
+                    ? "ابحث أو امسح الباركود"
+                    : "Search or scan a barcode"
+                }
+                className="h-10 w-full rounded-full border border-border bg-paper pe-9 ps-9 text-sm text-ink outline-none placeholder:text-muted focus:border-olive/40"
               />
-            </div>
+              {query ? (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setQuery("")}
+                  className="absolute end-2 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-sand hover:text-ink"
+                >
+                  <X className="size-3.5" strokeWidth={1.6} />
+                </button>
+              ) : null}
+            </label>
             <div>
               <button
                 type="button"

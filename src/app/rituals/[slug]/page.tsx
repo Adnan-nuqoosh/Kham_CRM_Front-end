@@ -76,7 +76,7 @@ export default function RitualDetailPage() {
       </p>
       <div className="mt-8 grid gap-10 lg:grid-cols-2">
         <div className="overflow-hidden rounded-2xl bg-paper">
-          <img src={image} alt="" className="aspect-[4/5] w-full object-cover" />
+          <img src={image} alt="" className="aspect-[4/3] w-full object-cover" />
         </div>
         <div>
           <h1 className="font-display text-5xl">{title}</h1>
@@ -110,7 +110,7 @@ export default function RitualDetailPage() {
       {related.length > 0 ? (
         <section className="mt-16">
           <h2 className="font-display text-3xl">
-            {locale === "ar" ? "المنتجات" : "For this ritual"}
+            {locale === "ar" ? "المنتجات" : "The materials"}
           </h2>
           <div className="mt-6 grid grid-cols-2 gap-5 md:grid-cols-4">
             {related.map((p) =>

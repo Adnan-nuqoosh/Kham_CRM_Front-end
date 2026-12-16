@@ -4,7 +4,6 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { findProductByCode, storeApi, mapProduct, type UiProduct } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog-data";
-import { BarcodeScanButton } from "@/components/barcode-scan-button";
 import { ProductCard } from "@/components/product-card";
 
 function SearchContent() {
@@ -82,12 +81,6 @@ function SearchContent() {
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Search or scan a barcode"
           className="h-11 min-w-0 flex-1 rounded-full border border-border bg-paper px-4 text-sm outline-none placeholder:text-muted focus:border-olive/40"
-        />
-        <BarcodeScanButton
-          onScan={(code) => {
-            setDraft(code);
-            submit(code);
-          }}
         />
       </form>
       <p className="mt-3 text-sm text-muted">

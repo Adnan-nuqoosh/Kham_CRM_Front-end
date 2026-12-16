@@ -11,10 +11,17 @@ export default function RitualsPage() {
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6">
-      <h1 className="font-display text-5xl">Rituals</h1>
-      <p className="mt-4 max-w-xl text-sm text-muted">
-        Hammam mornings, evening oils, and the quiet discipline of care.
-      </p>
+      <div className="flex flex-wrap items-end justify-between gap-6">
+        <div>
+          <h1 className="font-display text-5xl">Rituals</h1>
+          <p className="mt-4 max-w-xl text-sm text-muted">
+            Hammam mornings, evening oils, and the quiet discipline of care.
+          </p>
+        </div>
+        <Link href="/ritual" className="shrink-0">
+          <Button>Build Your Ritual</Button>
+        </Link>
+      </div>
       {loading ? (
         <p className="mt-10 text-sm text-muted">Loading…</p>
       ) : rituals.length === 0 ? (
@@ -46,9 +53,6 @@ export default function RitualsPage() {
           ))}
         </div>
       )}
-      <Link href="/ritual" className="mt-12 inline-block">
-        <Button>Find your ritual</Button>
-      </Link>
     </div>
   );
 }

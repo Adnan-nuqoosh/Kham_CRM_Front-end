@@ -1,4 +1,4 @@
-import { mediaUrl } from "./client";
+import { PRODUCT_IMAGE_PLACEHOLDER, mediaUrl } from "./client";
 import type {
   StorefrontBrand,
   StorefrontIngredient,
@@ -11,6 +11,9 @@ export type UiProductVariant = {
   title: string;
   sku: string | null;
   barcode: string | null;
+  capacity: string;
+  scent: string;
+  color: string;
   price: number;
   compareAt?: number;
   inStock: boolean;
@@ -110,6 +113,16 @@ function num(value: unknown, fallback = 0) {
   return Number.isFinite(n) ? n : fallback;
 }
 
+function optionText(
+  values: Record<string, unknown> | null | undefined,
+  key: string,
+): string {
+  if (!values || Array.isArray(values)) return "";
+  const raw = values[key];
+  if (raw == null) return "";
+  return String(raw).trim();
+}
+
 export function mapProduct(p: StorefrontProduct): UiProduct {
   const variant = p.variants?.[0] ?? null;
   const badges = p.badges ?? [];
@@ -131,7 +144,8 @@ export function mapProduct(p: StorefrontProduct): UiProduct {
     .filter((m) => Boolean(m.url));
   const primaryImage =
     gallery[0]?.url ||
-    mediaUrl(media[0]?.url || p.image_url || "/images/products/serum.jpg");
+    mediaUrl(p.image_url) ||
+    PRODUCT_IMAGE_PLACEHOLDER;
   const hoverImage = gallery[1]?.url || undefined;
   const meta =
     p && typeof p === "object" && "metadata" in p
@@ -145,6 +159,11 @@ export function mapProduct(p: StorefrontProduct): UiProduct {
     title: String(v.title ?? v.sku ?? ""),
     sku: v.sku ?? null,
     barcode: v.barcode?.trim() ? v.barcode.trim() : null,
+    capacity:
+      optionText(v.option_values, "capacity") ||
+      optionText(v.option_values, "size"),
+    scent: optionText(v.option_values, "scent"),
+    color: optionText(v.option_values, "color"),
     price: num(v.price),
     compareAt:
       v.compare_at_price != null ? num(v.compare_at_price) : undefined,
