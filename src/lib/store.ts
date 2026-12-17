@@ -305,11 +305,11 @@ export const useShop = create<ShopState>()(
         return order;
       },
       viewProduct: (slug) => {
-        const recent = [slug, ...get().recent.filter((s) => s !== slug)].slice(
-          0,
-          8,
-        );
-        set({ recent });
+        const recent = get().recent;
+        if (recent[0] === slug) return;
+        set({
+          recent: [slug, ...recent.filter((s) => s !== slug)].slice(0, 8),
+        });
       },
       syncWishlistFromApi: async () => {
         const { token } = get();

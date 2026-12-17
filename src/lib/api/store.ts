@@ -377,7 +377,7 @@ export const storeApi = {
     );
   },
 
-  product(productId: number | string, market?: number) {
+  product(productId: number | string, market?: number, signal?: AbortSignal) {
     return apiRequest<StorefrontProduct>(
       `/storefront/products/${encodeURIComponent(String(productId))}`,
       {
@@ -385,13 +385,14 @@ export const storeApi = {
           ...localeQuery(),
           market_id: marketId(market),
         },
+        signal,
       },
     );
   },
 
   /** Product detail by slug or numeric id. */
-  productBySlug(slug: string, market?: number) {
-    return storeApi.product(slug, market);
+  productBySlug(slug: string, market?: number, signal?: AbortSignal) {
+    return storeApi.product(slug, market, signal);
   },
 
   productReviews(

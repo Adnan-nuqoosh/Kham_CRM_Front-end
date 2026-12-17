@@ -49,7 +49,7 @@ type CatalogState = {
   productsByCategory: (slug: string) => UiProduct[];
   relatedProducts: (product: UiProduct, n?: number) => UiProduct[];
   searchProducts: (q: string) => UiProduct[];
-  fetchProduct: (slug: string) => Promise<UiProduct | null>;
+  fetchProduct: (slug: string, signal?: AbortSignal) => Promise<UiProduct | null>;
 };
 
 const CatalogContext = createContext<CatalogState | null>(null);
@@ -213,12 +213,12 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   );
 
   const fetchProduct = useCallback(
-    async (slug: string) => {
+    async (slug: string, signal?: AbortSignal) => {
       const mid = resolveMarketId(marketCode);
       try {
-        const res = await storeApi.productBySlug(slug, mid);
+        const res = await storeApi.productBySlug(slug, mid, signal);
         let raw = res.data;
-        if (!raw.brand_slug) {
+        if (!raw.brand_slug && !signal?.aborted) {
           try {
             const brandList = await storeApi.allBrands();
             const enriched = await enrichProductsWithBrands(
@@ -231,16 +231,27 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
             /* optional */
           }
         }
+        if (signal?.aborted) return null;
         const mapped = mapProduct(raw);
-        setProductCache((prev) => ({ ...prev, [slug]: mapped }));
+        const unchanged = (current?: UiProduct) =>
+          current != null && JSON.stringify(current) === JSON.stringify(mapped);
+        setProductCache((prev) => {
+          if (unchanged(prev[slug])) return prev;
+          return { ...prev, [slug]: mapped };
+        });
         setProducts((prev) => {
           const i = prev.findIndex((p) => p.slug === slug);
+          if (i >= 0 && unchanged(prev[i])) return prev;
           if (i < 0) return [...prev, mapped];
           const next = [...prev];
           next[i] = mapped;
           return next;
         });
-        if (raw.currency_code) setCurrencyCode(raw.currency_code);
+        if (raw.currency_code) {
+          setCurrencyCode((current) =>
+            current === raw.currency_code ? current : raw.currency_code!,
+          );
+        }
         return mapped;
       } catch {
         return null;

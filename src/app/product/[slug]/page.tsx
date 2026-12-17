@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Heart, Minus, Plus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Code128Barcode } from "@/components/code128-barcode";
 import { printBarcodeLabels } from "@/lib/barcode/print-labels";
@@ -39,7 +39,6 @@ export default function ProductPage() {
     relatedProducts,
     fetchProduct,
     currencyCode,
-    marketId,
     loading,
   } = useCatalog();
   const [product, setProduct] = useState(() => getProduct(slug));
@@ -64,31 +63,39 @@ export default function ProductPage() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewMsg, setReviewMsg] = useState<string | null>(null);
   const [reviewErrors, setReviewErrors] = useState<FieldErrors>({});
+  const getProductRef = useRef(getProduct);
+  const fetchProductRef = useRef(fetchProduct);
+  getProductRef.current = getProduct;
+  fetchProductRef.current = fetchProduct;
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
     setReady(false);
     setActiveImage(0);
-    const cached = getProduct(slug);
+    const cached = getProductRef.current(slug);
     if (cached) {
       setProduct(cached);
       setVariantId(cached.variantId);
       setReady(true);
     }
-    void fetchProduct(slug).then((p) => {
+    void fetchProductRef.current(slug, controller.signal).then((p) => {
       if (cancelled) return;
-      setProduct(p ?? undefined);
-      setVariantId(p?.variantId ?? null);
+      if (p) {
+        setProduct(p);
+        setVariantId(p.variantId);
+      }
       setReady(true);
     });
     return () => {
       cancelled = true;
+      controller.abort();
     };
-  }, [slug, marketCode, marketId, getProduct, fetchProduct]);
+  }, [slug, marketCode]);
 
   useEffect(() => {
     if (product) viewProduct(product.slug);
-  }, [product, viewProduct]);
+  }, [product?.slug, viewProduct]);
 
   useEffect(() => {
     if (!product?.id && !product?.slug) return;
