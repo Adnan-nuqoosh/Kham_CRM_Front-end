@@ -22,6 +22,7 @@ export type StorefrontVariant = {
   id: number;
   sku?: string | null;
   barcode?: string | null;
+  manager_barcode?: string | null;
   title?: string | null;
   option_values?: Record<string, unknown> | null;
   weight_grams?: number | null;
@@ -175,6 +176,29 @@ export type StorefrontOrderPaymentRecovery = {
   requires_reconciliation?: boolean;
 };
 
+export type StorefrontOrderItem = {
+  id?: number;
+  product_id?: number | null;
+  variant_id?: number | null;
+  sku?: string | null;
+  name?: string | null;
+  product_name?: string | null;
+  quantity?: number | null;
+  unit_price?: string | number | null;
+  discount_total?: string | number | null;
+  tax_total?: string | number | null;
+  line_total?: string | number | null;
+  product_slug?: string | null;
+  image_url?: string | null;
+  product_image_url?: string | null;
+  image?: string | null;
+  product?: {
+    image_url?: string | null;
+    media?: Array<{ url?: string | null }>;
+  } | null;
+  media?: Array<{ url?: string | null }> | null;
+};
+
 export type StorefrontOrderDetail = {
   order_number: string;
   status?: string;
@@ -188,7 +212,7 @@ export type StorefrontOrderDetail = {
   tax_total?: string | number;
   grand_total?: string | number;
   placed_at?: string | null;
-  items?: unknown[];
+  items?: StorefrontOrderItem[];
   shipping_address?: StorefrontAddress | Record<string, unknown> | null;
   payment_recovery?: StorefrontOrderPaymentRecovery;
   shipments?: Array<{
@@ -264,11 +288,41 @@ export type StorefrontRitual = {
   products?: Array<{ id: number; slug: string; name: string }>;
 };
 
+export type StorefrontHomepageHeroSlide = {
+  heading?: string | null;
+  heading_en?: string | null;
+  heading_ar?: string | null;
+  subheading?: string | null;
+  subheading_en?: string | null;
+  subheading_ar?: string | null;
+  button_text?: string | null;
+  button_text_en?: string | null;
+  button_text_ar?: string | null;
+  button_url?: string | null;
+  background_image_url?: string | null;
+  sort_order?: number;
+};
+
+export type StorefrontHomepageRoutineCategory = {
+  id: number;
+  slug: string;
+  name: string;
+  name_en?: string | null;
+  name_ar?: string | null;
+  image_url?: string | null;
+  sort_order?: number;
+};
+
 export type StorefrontHomepageSection = {
+  id?: number;
   key: string;
   type: string;
   title: string;
+  title_en?: string | null;
+  title_ar?: string | null;
   subtitle?: string | null;
+  subtitle_en?: string | null;
+  subtitle_ar?: string | null;
   image_url?: string | null;
   link_url?: string | null;
   content?: Record<string, unknown> | null;
@@ -286,7 +340,17 @@ export type StorefrontCommunity = {
     image_url?: string | null;
     link_url?: string | null;
   }>;
-  links?: unknown;
+  links?: Array<
+    | string
+    | {
+        label?: string | null;
+        title?: string | null;
+        name?: string | null;
+        url?: string | null;
+        href?: string | null;
+        link_url?: string | null;
+      }
+  > | null;
 };
 
 export type StorefrontReviewSummary = {
@@ -334,13 +398,22 @@ export type StorefrontQuote = {
   shipping: {
     shipping_total?: string | number;
     city?: string;
+    country_code?: string;
+    currency_code?: string;
     matched?: boolean;
+    free_shipping_applied?: boolean;
+    free_shipping_threshold?: string | number | null;
     [key: string]: unknown;
   };
   total_before_tax: string | number;
   tax_status?: string;
   tax_total?: string | number | null;
+  tax_calculation_method?: "inclusive" | "exclusive" | string | null;
+  estimated_total?: string | number | null;
   is_final_payable_total: boolean;
+  final_payable_total?: string | number | null;
+  checkout_ready?: boolean;
+  checkout_blockers?: string[];
 };
 
 export type PartnerApplicationInput = {

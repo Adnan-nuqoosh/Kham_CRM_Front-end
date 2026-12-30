@@ -3,6 +3,9 @@
 import Link from "next/link";
 import { useCatalog } from "@/lib/catalog-data";
 import { ProductCard } from "@/components/product-card";
+import { ShopHeroBanner } from "@/components/shop-hero-banner";
+import { t } from "@/lib/i18n";
+import { useShop } from "@/lib/store";
 
 const STORIES = [
   {
@@ -26,16 +29,30 @@ const STORIES = [
 ];
 
 export default function EditPage() {
+  const locale = useShop((s) => s.locale);
+  const copy = t(locale);
+  const ar = locale === "ar";
   const { products } = useCatalog();
   const picks = products.slice(0, 4);
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6">
-      <p className="text-[11px] uppercase tracking-[0.24em] text-muted">KHAM Edit</p>
-      <h1 className="mt-2 font-display text-5xl">Beauty · Culture · Community</h1>
-      <p className="mt-4 max-w-xl text-sm text-muted">
-        A journal of the city and the materials we love — not a blog, a dispatch.
+    <div className="mx-auto max-w-[1600px] px-[15px] py-10">
+      <ShopHeroBanner
+        title={copy.edit}
+        crumbs={[
+          { href: "/", label: ar ? "الرئيسية" : "Home" },
+          { label: copy.edit },
+        ]}
+        description={
+          ar
+            ? "يوميات المدينة والمواد التي نحبها — ليست مدونة، بل رسالة."
+            : "A journal of the city and the materials we love — not a blog, a dispatch."
+        }
+        image="/images/cairo-edit.jpg"
+      />
+      <p className="mt-10 text-[11px] uppercase tracking-[0.24em] text-muted">
+        {ar ? "الجمال · الثقافة · المجتمع" : "Beauty · Culture · Community"}
       </p>
-      <div className="mt-12 grid gap-6 lg:grid-cols-3">
+      <div className="mt-8 grid gap-6 lg:grid-cols-3">
         {STORIES.map((s) => (
           <article key={s.slug} className="overflow-hidden rounded-xl bg-paper">
             <img src={s.image} alt="" className="aspect-[4/5] w-full object-cover" />

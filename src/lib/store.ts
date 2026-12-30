@@ -32,18 +32,9 @@ export interface GuestUser {
   phone?: string;
 }
 
-export interface Order {
-  id: string;
-  createdAt: string;
-  lines: CartLine[];
-  totalEgp: number;
-  city: string;
-  name: string;
-}
-
 interface ShopState {
   cart: CartLine[];
-  /** Last known bag per market (snapshot on leave / after sync). Active cart always migrates. */
+  /** Last known bag per market. Switching markets restores that market’s bag. */
   cartsByMarket: Record<string, CartLine[]>;
   wishlist: string[];
   wishlistIds: number[];
@@ -54,11 +45,17 @@ interface ShopState {
   locale: Locale;
   user: GuestUser | null;
   token: string | null;
-  orders: Order[];
   recent: string[];
   checkoutReady: boolean;
   sandboxCheckoutReady: boolean;
+  checkoutBlockers: string[];
+  sandboxCheckoutBlockers: string[];
+  checkoutTaxStatus: string | null;
+  sandboxTaxStatus: string | null;
   localMockCheckout: boolean;
+  customerAccountsEnabled: boolean;
+  wishlistEnabled: boolean;
+  couponsEnabled: boolean;
   marketSwitching: boolean;
   addToCart: (line: Omit<CartLine, "qty"> & { qty?: number }) => void;
   setQty: (variantId: number, qty: number) => void;
@@ -70,14 +67,16 @@ interface ShopState {
   setCurrency: (c: Currency) => void;
   setLocale: (l: Locale) => Promise<void>;
   setSession: (user: GuestUser, token: string) => void;
-  signInLocal: (user: GuestUser) => void;
   signOut: () => Promise<void>;
-  placeOrder: (order: Omit<Order, "id" | "createdAt">) => Order;
   viewProduct: (slug: string) => void;
   hydrateAuth: () => Promise<void>;
-  syncWishlistFromApi: () => Promise<void>;
-  bootstrapMarkets: () => Promise<void>;
+  syncWishlistFromApi: (options?: { mergeLocal?: boolean }) => Promise<void>;
+  bootstrapMarkets: (options?: { force?: boolean }) => Promise<void>;
 }
+
+let marketsBootstrap: Promise<void> | null = null;
+let marketsBootstrapKey = "";
+let marketsBootstrappedAt = 0;
 
 function customerToUser(customer: {
   id: number;
@@ -99,6 +98,36 @@ function customerToUser(customer: {
   };
 }
 
+function uniquePositiveIds(ids: number[]) {
+  return [
+    ...new Set(
+      ids
+        .map((id) => Number(id))
+        .filter((id) => Number.isInteger(id) && id > 0),
+    ),
+  ];
+}
+
+async function resolveLocalWishlistIds(slugs: string[], ids: number[]) {
+  const resolved = new Set(uniquePositiveIds(ids));
+
+  await Promise.all(
+    slugs.map(async (slug) => {
+      try {
+        const res = await storeApi.product(slug);
+        const productId = Number(res.data?.id);
+        if (Number.isInteger(productId) && productId > 0) {
+          resolved.add(productId);
+        }
+      } catch {
+        /* skip products that cannot be resolved */
+      }
+    }),
+  );
+
+  return [...resolved];
+}
+
 const initialMarket = getStoreMarketByCode(getStoreMarket());
 
 export const useShop = create<ShopState>()(
@@ -113,11 +142,17 @@ export const useShop = create<ShopState>()(
       locale: "en",
       user: null,
       token: null,
-      orders: [],
       recent: [],
       checkoutReady: false,
       sandboxCheckoutReady: false,
+      checkoutBlockers: [],
+      sandboxCheckoutBlockers: [],
+      checkoutTaxStatus: null,
+      sandboxTaxStatus: null,
       localMockCheckout: false,
+      customerAccountsEnabled: true,
+      wishlistEnabled: true,
+      couponsEnabled: false,
       marketSwitching: false,
       addToCart: (line) => {
         const qty = line.qty ?? 1;
@@ -162,6 +197,7 @@ export const useShop = create<ShopState>()(
         });
       },
       toggleWishlist: async (slug, productId) => {
+        if (!get().wishlistEnabled) return;
         const { wishlist, wishlistIds, token } = get();
         const loved = wishlist.includes(slug);
         const nextSlugs = loved
@@ -189,14 +225,20 @@ export const useShop = create<ShopState>()(
         if (prev === market.code) return;
         if (get().marketSwitching) return;
 
-        // Always migrate the *active* bag into the destination market.
-        // Restoring a stale destination snapshot made it look like products
-        // were deleted when the catalogs are shared across markets.
-        const seed = [...get().cart];
+        // Keep a separate bag per market. Restore the destination bag when it
+        // already exists so items unavailable in another market are not lost.
+        const currentCart = [...get().cart];
         const cartsByMarket = {
           ...get().cartsByMarket,
-          [prev]: seed,
+          [prev]: currentCart,
         };
+        const destinationSaved = Object.prototype.hasOwnProperty.call(
+          cartsByMarket,
+          market.code,
+        )
+          ? [...(cartsByMarket[market.code] ?? [])]
+          : null;
+        const seed = destinationSaved ?? currentCart;
 
         set({
           marketCode: market.code,
@@ -207,7 +249,7 @@ export const useShop = create<ShopState>()(
 
         try {
           // Resolve live market ids before repricing so market_id is correct.
-          await get().bootstrapMarkets();
+          await get().bootstrapMarkets({ force: true });
           const marketId = resolveMarketId(market.code);
           const result = await syncCartForMarket(seed, marketId);
           set({
@@ -277,7 +319,6 @@ export const useShop = create<ShopState>()(
         setStoreToken(token);
         set({ user, token });
       },
-      signInLocal: (user) => set({ user }),
       signOut: async () => {
         const { token } = get();
         if (token) {
@@ -290,20 +331,6 @@ export const useShop = create<ShopState>()(
         setStoreToken(null);
         set({ user: null, token: null, wishlist: [], wishlistIds: [] });
       },
-      placeOrder: (data) => {
-        const order: Order = {
-          ...data,
-          id: `KHAM-${Date.now().toString(36).toUpperCase()}`,
-          createdAt: new Date().toISOString(),
-        };
-        const marketCode = get().marketCode;
-        set({
-          orders: [order, ...get().orders],
-          cart: [],
-          cartsByMarket: { ...get().cartsByMarket, [marketCode]: [] },
-        });
-        return order;
-      },
       viewProduct: (slug) => {
         const recent = get().recent;
         if (recent[0] === slug) return;
@@ -311,9 +338,19 @@ export const useShop = create<ShopState>()(
           recent: [slug, ...recent.filter((s) => s !== slug)].slice(0, 8),
         });
       },
-      syncWishlistFromApi: async () => {
+      syncWishlistFromApi: async (options) => {
         const { token } = get();
-        if (!token) return;
+        if (!token || !get().wishlistEnabled) return;
+
+        if (options?.mergeLocal) {
+          const ids = await resolveLocalWishlistIds(get().wishlist, get().wishlistIds);
+          await Promise.all(
+            ids.map((productId) =>
+              storeApi.addWishlist(productId).catch(() => null),
+            ),
+          );
+        }
+
         try {
           const res = await storeApi.wishlist();
           const items = res.data ?? [];
@@ -325,28 +362,63 @@ export const useShop = create<ShopState>()(
           /* keep local wishlist */
         }
       },
-      bootstrapMarkets: async () => {
-        try {
-          const marketsRes = await storeApi.markets();
-          setLiveMarkets(marketsRes.data ?? []);
-          const code = get().marketCode;
-          const market = getStoreMarketByCode(code);
-          if (market.currencyCode) {
-            set({ currency: market.currencyCode as Currency });
-          }
-          const settingsRes = await storeApi.settings(market.id);
-          const settings = settingsRes.data;
-          set({
-            checkoutReady: Boolean(settings.checkout?.ready),
-            sandboxCheckoutReady: Boolean(
-              settings.features?.sandbox_checkout_enabled ??
-                settings.sandbox_checkout?.ready,
-            ),
-            localMockCheckout: Boolean(settings.features?.local_mock_checkout),
-          });
-        } catch {
-          /* keep fallbacks */
+      bootstrapMarkets: async (options) => {
+        const force = Boolean(options?.force);
+        const key = get().marketCode;
+        if (!force && marketsBootstrap && marketsBootstrapKey === key) {
+          return marketsBootstrap;
         }
+        if (
+          !force &&
+          marketsBootstrapKey === key &&
+          Date.now() - marketsBootstrappedAt < 60_000
+        ) {
+          return;
+        }
+
+        marketsBootstrapKey = key;
+        marketsBootstrap = (async () => {
+          try {
+            const marketsRes = await storeApi.markets();
+            setLiveMarkets(marketsRes.data ?? []);
+            const code = get().marketCode;
+            const market = getStoreMarketByCode(code);
+            if (market.currencyCode) {
+              set({ currency: market.currencyCode as Currency });
+            }
+            const settingsRes = await storeApi.settings(market.id);
+            const settings = settingsRes.data;
+            set({
+              checkoutReady: Boolean(settings.checkout?.ready),
+              sandboxCheckoutReady: Boolean(
+                settings.features?.sandbox_checkout_enabled ??
+                  settings.sandbox_checkout?.ready,
+              ),
+              checkoutBlockers: Array.isArray(settings.checkout?.blockers)
+                ? settings.checkout.blockers.map(String)
+                : [],
+              sandboxCheckoutBlockers: Array.isArray(
+                settings.sandbox_checkout?.blockers,
+              )
+                ? settings.sandbox_checkout.blockers.map(String)
+                : [],
+              checkoutTaxStatus: settings.checkout?.tax_status ?? null,
+              sandboxTaxStatus: settings.sandbox_checkout?.tax_status ?? null,
+              localMockCheckout: Boolean(settings.features?.local_mock_checkout),
+              customerAccountsEnabled:
+                settings.features?.customer_accounts_enabled !== false,
+              wishlistEnabled: settings.features?.wishlist_enabled !== false,
+              couponsEnabled: settings.features?.coupons_enabled === true,
+            });
+            marketsBootstrappedAt = Date.now();
+          } catch {
+            /* keep fallbacks */
+          } finally {
+            marketsBootstrap = null;
+          }
+        })();
+
+        return marketsBootstrap;
       },
       hydrateAuth: async () => {
         const { token, locale } = get();
@@ -364,8 +436,9 @@ export const useShop = create<ShopState>()(
             cartsByMarket: { ...get().cartsByMarket, [marketCode]: cart },
           });
         }
-        // Ensure persisted bag names match the restored locale.
-        if (cart.length) {
+        // Refresh names only when a persisted line is missing one.
+        // Locale switches already reprice/relabel the bag separately.
+        if (cart.length && cart.some((line) => !line.name.trim())) {
           try {
             const updated = await refreshCartForLocale(
               cart,
@@ -384,6 +457,11 @@ export const useShop = create<ShopState>()(
           }
         }
         if (!token) return;
+        if (!get().customerAccountsEnabled) {
+          setStoreToken(null);
+          set({ token: null, user: null });
+          return;
+        }
         setStoreToken(token);
         try {
           const me = await storeApi.me();
@@ -407,7 +485,6 @@ export const useShop = create<ShopState>()(
         locale: s.locale,
         user: s.user,
         token: s.token,
-        orders: s.orders,
         recent: s.recent,
       }),
     },

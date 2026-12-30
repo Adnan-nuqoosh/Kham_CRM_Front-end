@@ -129,24 +129,18 @@ export function Select({
           id={listId}
           role="listbox"
           aria-activedescendant={`${listId}-${value}`}
-          className="absolute start-0 top-full z-50 mt-2 max-h-64 min-w-full w-max overflow-y-auto rounded-xl border border-border bg-paper shadow-[0_16px_40px_-20px_rgb(28_25_22_/_0.45)]"
+          className={cn(
+            "kham-menu absolute start-0 top-full z-50 mt-2 min-w-full",
+            fullWidth ? "w-full" : "w-max",
+          )}
         >
-          {options.map((opt, i) => {
+          {options.map((opt) => {
             const active = opt.value === value;
-            const first = i === 0;
-            const last = i === options.length - 1;
             return (
               <li key={opt.value} role="option" aria-selected={active} id={`${listId}-${opt.value}`}>
                 <button
                   type="button"
-                  className={cn(
-                    "flex w-full items-center whitespace-nowrap px-3 py-2.5 text-start text-sm transition-colors",
-                    first && "rounded-t-[0.7rem]",
-                    last && "rounded-b-[0.7rem]",
-                    active
-                      ? "bg-olive text-cream"
-                      : "text-ink hover:bg-sand/80",
-                  )}
+                  className={cn("kham-menu-item", active && "is-active")}
                   onClick={() => {
                     onChange(opt.value);
                     setOpen(false);

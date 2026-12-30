@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import {
   mapBrand,
   mapCategory,
@@ -18,7 +19,7 @@ import {
   productMatchesQuery,
   friendlyApiError,
   storeApi,
-  type StorefrontHomepageSection,
+  type StorefrontBrand,
   type StorefrontProduct,
   type UiBrand,
   type UiCategory,
@@ -26,11 +27,15 @@ import {
   type UiProduct,
   type UiRitual,
 } from "@/lib/api";
+import { setStoreLocale } from "@/lib/api/client";
+import { productMatchesCategoryFilter } from "@/lib/category-filter";
 import { getStoreMarketByCode, resolveMarketId } from "@/lib/markets";
 import { useShop } from "@/lib/store";
 
 type CatalogState = {
   loading: boolean;
+  ingredientsReady: boolean;
+  ritualsReady: boolean;
   error: string | null;
   market: string;
   marketId: number;
@@ -40,7 +45,6 @@ type CatalogState = {
   products: UiProduct[];
   ingredients: UiIngredient[];
   rituals: UiRitual[];
-  homepageSections: StorefrontHomepageSection[];
   reload: () => void;
   getProduct: (slug: string) => UiProduct | undefined;
   getBrand: (slug: string) => UiBrand | undefined;
@@ -52,37 +56,108 @@ type CatalogState = {
   fetchProduct: (slug: string, signal?: AbortSignal) => Promise<UiProduct | null>;
 };
 
-const CatalogContext = createContext<CatalogState | null>(null);
+type CatalogPayload = {
+  market: string;
+  marketId: number;
+  currencyCode: string;
+  brands: UiBrand[];
+  categories: UiCategory[];
+  products: UiProduct[];
+};
 
-async function enrichProductsWithBrands(
+const CatalogContext = createContext<CatalogState | null>(null);
+const catalogRequests = new Map<string, Promise<CatalogPayload>>();
+const ingredientRequests = new Map<string, Promise<UiIngredient[]>>();
+const ritualRequests = new Map<string, Promise<UiRitual[]>>();
+const productRequests = new Map<string, Promise<StorefrontProduct>>();
+const productResults = new Map<string, StorefrontProduct>();
+
+function attachBrandFields(
   products: StorefrontProduct[],
-  brandSlugs: string[],
-  market: number,
-): Promise<StorefrontProduct[]> {
-  const byId = new Map<number, { slug: string; name: string }>();
-  await Promise.all(
-    brandSlugs.map(async (slug) => {
-      try {
-        const res = await storeApi.brand(slug, market);
-        const brand = res.data.brand;
-        for (const p of res.data.products) {
-          byId.set(p.id, { slug: brand.slug, name: brand.name });
-        }
-      } catch {
-        /* brand detail optional */
-      }
-    }),
-  );
-  return products.map((p) => {
-    const hit = byId.get(p.id);
-    if (!hit) return p;
-    return { ...p, brand_slug: hit.slug, brand_name: hit.name };
+  brands: StorefrontBrand[],
+): StorefrontProduct[] {
+  const byId = new Map(brands.map((brand) => [brand.id, brand]));
+  return products.map((product) => {
+    if (product.brand_slug && product.brand_name) return product;
+    const brand =
+      product.brand_id != null ? byId.get(product.brand_id) : undefined;
+    if (!brand) return product;
+    return {
+      ...product,
+      brand_slug: product.brand_slug || brand.slug,
+      brand_name: product.brand_name || brand.name,
+    };
   });
+}
+
+function catalogKey(marketCode: string, locale: "en" | "ar") {
+  return `${marketCode}|${locale}`;
+}
+
+function loadCatalog(marketCode: string, locale: "en" | "ar") {
+  const key = catalogKey(marketCode, locale);
+  const cached = catalogRequests.get(key);
+  if (cached) return cached;
+
+  const request = (async () => {
+    setStoreLocale(locale);
+    const mid = resolveMarketId(marketCode);
+    const meta = getStoreMarketByCode(marketCode);
+    const [brandList, categoryList, productList] = await Promise.all([
+      storeApi.allBrands(),
+      storeApi.allCategories().catch(() => [] as never[]),
+      storeApi.allProducts(mid),
+    ]);
+
+    const mapped = attachBrandFields(productList, brandList).map(mapProduct);
+    return {
+      market: meta.code,
+      marketId: mid,
+      currencyCode: productList[0]?.currency_code || meta.currencyCode,
+      brands: brandList.map(mapBrand),
+      categories: categoryList.map(mapCategory),
+      products: mapped,
+    } satisfies CatalogPayload;
+  })().catch((err) => {
+    catalogRequests.delete(key);
+    throw err;
+  });
+
+  catalogRequests.set(key, request);
+  return request;
+}
+
+function loadIngredients(locale: "en" | "ar") {
+  const cached = ingredientRequests.get(locale);
+  if (cached) return cached;
+  const request = storeApi
+    .allIngredients()
+    .then((rows) => rows.map(mapIngredient))
+    .catch(() => [] as UiIngredient[]);
+  ingredientRequests.set(locale, request);
+  return request;
+}
+
+function loadRituals(locale: "en" | "ar") {
+  const cached = ritualRequests.get(locale);
+  if (cached) return cached;
+  const request = storeApi
+    .allRituals()
+    .then((rows) => rows.map(mapRitual))
+    .catch(() => [] as UiRitual[]);
+  ritualRequests.set(locale, request);
+  return request;
 }
 
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const marketCode = useShop((s) => s.marketCode);
+  const locale = useShop((s) => s.locale);
+  const pathname = usePathname();
+  const needsRituals = pathname === "/rituals";
+  const apiLocale = locale === "ar" ? "ar" : "en";
   const [loading, setLoading] = useState(true);
+  const [ingredientsReady, setIngredientsReady] = useState(false);
+  const [ritualsReady, setRitualsReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const [market, setMarket] = useState(marketCode);
@@ -95,9 +170,6 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<UiProduct[]>([]);
   const [ingredients, setIngredients] = useState<UiIngredient[]>([]);
   const [rituals, setRituals] = useState<UiRitual[]>([]);
-  const [homepageSections, setHomepageSections] = useState<
-    StorefrontHomepageSection[]
-  >([]);
   const [productCache, setProductCache] = useState<Record<string, UiProduct>>(
     {},
   );
@@ -107,47 +179,23 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setError(null);
     setProductCache({});
-    const mid = resolveMarketId(marketCode);
-    const meta = getStoreMarketByCode(marketCode);
 
-    void (async () => {
-      try {
-        const [brandList, categoryList, productList, ingList, ritualList, homeRes] =
-          await Promise.all([
-            storeApi.allBrands(),
-            storeApi.allCategories().catch(() => [] as never[]),
-            storeApi.allProducts(mid),
-            storeApi.allIngredients().catch(() => [] as never[]),
-            storeApi.allRituals().catch(() => [] as never[]),
-            storeApi.homepage().catch(() => ({ data: [] as never[] })),
-          ]);
-
+    void loadCatalog(marketCode, apiLocale)
+      .then((payload) => {
         if (cancelled) return;
-
-        const enriched = await enrichProductsWithBrands(
-          productList,
-          brandList.map((b) => b.slug),
-          mid,
-        );
-
-        setMarket(meta.code);
-        setMarketId(mid);
-        const firstCurrency = enriched[0]?.currency_code || meta.currencyCode;
-        setCurrencyCode(firstCurrency);
-
-        setBrands(brandList.map(mapBrand));
-        setCategories(categoryList.map(mapCategory));
-        const mapped = enriched.map(mapProduct);
-        setProducts(mapped);
+        setMarket(payload.market);
+        setMarketId(payload.marketId);
+        setCurrencyCode(payload.currencyCode);
+        setBrands(payload.brands);
+        setCategories(payload.categories);
+        setProducts(payload.products);
         setProductCache(() => {
           const next: Record<string, UiProduct> = {};
-          for (const p of mapped) next[p.slug] = p;
+          for (const product of payload.products) next[product.slug] = product;
           return next;
         });
-        setIngredients(ingList.map(mapIngredient));
-        setRituals(ritualList.map(mapRitual));
-        setHomepageSections(homeRes.data ?? []);
-      } catch (err) {
+      })
+      .catch((err) => {
         if (cancelled) return;
         setError(
           friendlyApiError(
@@ -155,15 +203,42 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
             "We couldn’t load the collection. Please refresh and try again.",
           ),
         );
-      } finally {
+      })
+      .finally(() => {
         if (!cancelled) setLoading(false);
-      }
-    })();
+      });
 
     return () => {
       cancelled = true;
     };
-  }, [tick, marketCode]);
+  }, [tick, marketCode, apiLocale]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setIngredientsReady(false);
+    void loadIngredients(apiLocale).then((rows) => {
+      if (cancelled) return;
+      setIngredients(rows);
+      setIngredientsReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tick, apiLocale]);
+
+  useEffect(() => {
+    if (!needsRituals) return;
+    let cancelled = false;
+    setRitualsReady(false);
+    void loadRituals(apiLocale).then((rows) => {
+      if (cancelled) return;
+      setRituals(rows);
+      setRitualsReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [needsRituals, tick, apiLocale]);
 
   const getProduct = useCallback(
     (slug: string) => productCache[slug] || products.find((p) => p.slug === slug),
@@ -186,8 +261,11 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   );
 
   const productsByCategory = useCallback(
-    (slug: string) => products.filter((p) => p.category === slug),
-    [products],
+    (slug: string) =>
+      products.filter((p) =>
+        productMatchesCategoryFilter(p.category, slug, categories),
+      ),
+    [products, categories],
   );
 
   const relatedProducts = useCallback(
@@ -216,23 +294,41 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     async (slug: string, signal?: AbortSignal) => {
       const mid = resolveMarketId(marketCode);
       try {
-        const res = await storeApi.productBySlug(slug, mid, signal);
-        let raw = res.data;
-        if (!raw.brand_slug && !signal?.aborted) {
-          try {
-            const brandList = await storeApi.allBrands();
-            const enriched = await enrichProductsWithBrands(
-              [raw],
-              brandList.map((b) => b.slug),
-              mid,
-            );
-            raw = enriched[0] ?? raw;
-          } catch {
-            /* optional */
+        const key = `${slug}|${mid}|${apiLocale}`;
+        let raw = productResults.get(key);
+        if (!raw) {
+          let pending = productRequests.get(key);
+          if (!pending) {
+            pending = storeApi
+              .productBySlug(slug, mid)
+              .then((res) => {
+                productResults.set(key, res.data);
+                return res.data;
+              })
+              .finally(() => {
+                productRequests.delete(key);
+              });
+            productRequests.set(key, pending);
+          }
+          raw = await pending;
+        }
+        if (!raw) return null;
+        let product = raw;
+        if (
+          (!product.brand_slug || !product.brand_name) &&
+          product.brand_id != null
+        ) {
+          const brand = brands.find((item) => item.id === product.brand_id);
+          if (brand) {
+            product = {
+              ...product,
+              brand_slug: product.brand_slug || brand.slug,
+              brand_name: product.brand_name || brand.name,
+            };
           }
         }
         if (signal?.aborted) return null;
-        const mapped = mapProduct(raw);
+        const mapped = mapProduct(product);
         const unchanged = (current?: UiProduct) =>
           current != null && JSON.stringify(current) === JSON.stringify(mapped);
         setProductCache((prev) => {
@@ -247,9 +343,9 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           next[i] = mapped;
           return next;
         });
-        if (raw.currency_code) {
+        if (product.currency_code) {
           setCurrencyCode((current) =>
-            current === raw.currency_code ? current : raw.currency_code!,
+            current === product.currency_code ? current : product.currency_code!,
           );
         }
         return mapped;
@@ -257,12 +353,14 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
         return null;
       }
     },
-    [marketCode],
+    [apiLocale, brands, marketCode],
   );
 
   const value = useMemo<CatalogState>(
     () => ({
       loading,
+      ingredientsReady,
+      ritualsReady,
       error,
       market,
       marketId,
@@ -272,8 +370,18 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       products,
       ingredients,
       rituals,
-      homepageSections,
-      reload: () => setTick((t) => t + 1),
+      reload: () => {
+        const key = catalogKey(marketCode, apiLocale);
+        catalogRequests.delete(key);
+        ingredientRequests.delete(apiLocale);
+        ritualRequests.delete(apiLocale);
+        for (const productKey of productResults.keys()) {
+          if (productKey.endsWith(`|${apiLocale}`)) {
+            productResults.delete(productKey);
+          }
+        }
+        setTick((t) => t + 1);
+      },
       getProduct,
       getBrand,
       getIngredient,
@@ -285,6 +393,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     }),
     [
       loading,
+      ingredientsReady,
+      ritualsReady,
       error,
       market,
       marketId,
@@ -294,7 +404,8 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
       products,
       ingredients,
       rituals,
-      homepageSections,
+      marketCode,
+      apiLocale,
       getProduct,
       getBrand,
       getIngredient,

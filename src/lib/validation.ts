@@ -53,15 +53,23 @@ export function isPersonName(value: string): boolean {
   return /^[\p{L}\p{M}][\p{L}\p{M}\s'.-]*$/u.test(v);
 }
 
-export function isUrl(value: string): boolean {
+export function toHttpsUrl(value: string): string | null {
   const v = value.trim();
-  if (!v) return false;
+  if (!v) return null;
   try {
-    const u = new URL(v.includes("://") ? v : `https://${v}`);
-    return u.protocol === "http:" || u.protocol === "https:";
+    const candidate = /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : `https://${v}`;
+    const u = new URL(candidate);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    if (!u.hostname) return null;
+    u.protocol = "https:";
+    return u.href;
   } catch {
-    return false;
+    return null;
   }
+}
+
+export function isUrl(value: string): boolean {
+  return toHttpsUrl(value) != null;
 }
 
 export function requiredText(
@@ -199,14 +207,34 @@ export function validatePartner(input: {
     errors.phone =
       "Enter a valid phone number using digits only (7–15 digits).";
   }
-  if (input.website.trim() && !isUrl(input.website)) {
-    errors.website = "Enter a valid website URL.";
+  if (input.website.trim() && !toHttpsUrl(input.website)) {
+    errors.website = "Enter a full website URL, starting with https://.";
   }
   const messageErr = requiredText(input.message, "Message", {
     min: 10,
     max: 3000,
   });
   if (messageErr) errors.message = messageErr;
+  return errors;
+}
+
+export function validatePasswordReset(input: {
+  email: string;
+  password: string;
+  passwordConfirm: string;
+}): FieldErrors {
+  const errors: FieldErrors = {};
+  if (!input.email.trim()) errors.email = "Email is required.";
+  else if (!isEmail(input.email)) errors.email = "Enter a valid email address.";
+  if (!input.password) errors.password = "Password is required.";
+  else if (input.password.length < 12) {
+    errors.password = "Password must be at least 12 characters.";
+  }
+  if (!input.passwordConfirm) {
+    errors.passwordConfirm = "Please confirm your password.";
+  } else if (input.password !== input.passwordConfirm) {
+    errors.passwordConfirm = "Passwords do not match.";
+  }
   return errors;
 }
 

@@ -5,15 +5,24 @@ import { useParams } from "next/navigation";
 import { useCatalog } from "@/lib/catalog-data";
 import { useShop } from "@/lib/store";
 import { ProductCard } from "@/components/product-card";
+import { ProductSkeletonGrid, SectionLoader } from "@/components/section-loaders";
 
 export default function IngredientPage() {
   const params = useParams();
   const slug = String(params.slug ?? "");
-  const { getIngredient, products } = useCatalog();
+  const { getIngredient, products, loading, ingredientsReady } = useCatalog();
   const locale = useShop((s) => s.locale);
   const ing = getIngredient(slug);
   // API does not link products↔ingredients yet — show all as soft fallback empty
   const list = products.filter((p) => p.ingredientSlugs.includes(slug));
+
+  if ((!ingredientsReady || loading) && !ing) {
+    return (
+      <SectionLoader
+        label={locale === "ar" ? "جارٍ تحميل المكون" : "Loading ingredient"}
+      />
+    );
+  }
 
   if (!ing) {
     return (
@@ -39,7 +48,9 @@ export default function IngredientPage() {
       <p className="mt-6 max-w-2xl text-sm leading-relaxed text-ink/80">
         {locale === "ar" ? ing.blurbAr : ing.blurb}
       </p>
-      {list.length === 0 ? (
+      {(!ingredientsReady || loading) && list.length === 0 ? (
+        <ProductSkeletonGrid className="mt-10" count={4} />
+      ) : list.length === 0 ? (
         <p className="mt-10 text-sm text-muted">
           No products linked to this ingredient in the API yet.
         </p>

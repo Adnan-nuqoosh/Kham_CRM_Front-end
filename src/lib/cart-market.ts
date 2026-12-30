@@ -65,14 +65,20 @@ export async function syncCartForMarket(
     bySlug.set(line.slug, list);
   }
 
-  // Sequential per slug — avoids races on `kept` and is easier to reason about.
-  for (const [slug, slugLines] of bySlug.entries()) {
-    let product;
-    try {
-      const res = await storeApi.productBySlug(slug, marketId);
-      product = res.data;
-    } catch (err) {
-      const status = err instanceof ApiClientError ? err.status : 0;
+  const fetched = await Promise.all(
+    [...bySlug.entries()].map(async ([slug, slugLines]) => {
+      try {
+        const res = await storeApi.productBySlug(slug, marketId);
+        return { slug, slugLines, product: res.data, status: 0 };
+      } catch (err) {
+        const status = err instanceof ApiClientError ? err.status : 0;
+        return { slug, slugLines, product: null, status };
+      }
+    }),
+  );
+
+  for (const { slug, slugLines, product, status } of fetched) {
+    if (!product) {
       // Hard miss (404) → remove. Network/5xx → keep original lines so a
       // flaky request does not empty the bag on market change.
       if (status === 404) {
@@ -178,25 +184,33 @@ export async function refreshCartForLocale(
   }
 
   const next: CartLine[] = [];
-
-  for (const [slug, slugLines] of bySlug.entries()) {
-    try {
-      const res = await storeApi.productBySlug(slug, marketId);
-      const product = res.data;
-      const name =
-        localizedProductName(product, locale) ||
-        product.name ||
-        slugLines[0]?.name;
-      for (const line of slugLines) {
-        next.push({
-          ...line,
-          name: name || line.name,
-          productId: product.id || line.productId,
-          slug: product.slug || slug,
-        });
+  const fetched = await Promise.all(
+    [...bySlug.entries()].map(async ([slug, slugLines]) => {
+      try {
+        const res = await storeApi.productBySlug(slug, marketId);
+        return { slug, slugLines, product: res.data };
+      } catch {
+        return { slug, slugLines, product: null };
       }
-    } catch {
+    }),
+  );
+
+  for (const { slug, slugLines, product } of fetched) {
+    if (!product) {
       for (const line of slugLines) next.push({ ...line });
+      continue;
+    }
+    const name =
+      localizedProductName(product, locale) ||
+      product.name ||
+      slugLines[0]?.name;
+    for (const line of slugLines) {
+      next.push({
+        ...line,
+        name: name || line.name,
+        productId: product.id || line.productId,
+        slug: product.slug || slug,
+      });
     }
   }
 

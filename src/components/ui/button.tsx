@@ -2,14 +2,11 @@ import { cn } from "@/lib/utils";
 import type { ButtonHTMLAttributes } from "react";
 
 const variants = {
-  primary:
-    "bg-olive text-cream hover:bg-olive-soft border border-olive",
-  outline:
-    "border border-olive/25 bg-transparent text-ink hover:bg-sand",
+  primary: "kham-cta border-0",
+  outline: "kham-cta kham-cta-outline",
   ghost: "text-ink hover:bg-sand/80",
-  cream: "bg-cream text-olive hover:bg-paper border border-cream",
-  invert:
-    "border border-cream/35 bg-cream/10 text-cream hover:bg-cream/20",
+  cream: "kham-cta border-0",
+  invert: "kham-cta border-0",
   link: "text-ink underline-offset-4 hover:underline px-0 h-auto rounded-none",
 } as const;
 
@@ -34,7 +31,7 @@ export function Button({
   return (
     <button
       className={cn(
-        "inline-flex items-center justify-center gap-2 font-medium transition-[background-color,border-color,transform,opacity] duration-150 ease-out active:not-disabled:scale-[0.96] disabled:opacity-50",
+        "inline-flex items-center justify-center gap-2 font-medium transition-[background-color,border-color,color,transform,opacity] duration-150 ease-out active:not-disabled:scale-[0.96] disabled:opacity-50",
         pill ? "rounded-full" : "rounded-md",
         variants[variant],
         sizes[size],
