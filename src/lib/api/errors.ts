@@ -15,6 +15,12 @@ export function friendlyApiError(
   switch (err.code) {
     case "CHECKOUT_DISABLED":
       return "Checkout isn’t available at the moment. Your bag is saved — please try again later or contact us.";
+    case "STOREFRONT_AUTH_INVALID":
+      return err.message?.trim() || "Invalid credentials.";
+    case "STOREFRONT_RESET_INVALID":
+      return "This reset link is invalid or has expired. Request a new one.";
+    case "STOREFRONT_RESET_UNAVAILABLE":
+      return "Password recovery is temporarily unavailable. Please try again later.";
     case "STORE_LOGIN_REQUIRED":
     case "UNAUTHENTICATED":
       return "Please sign in to continue.";
@@ -36,7 +42,11 @@ export function friendlyApiError(
       break;
   }
 
-  if (err.status === 401) return "Please sign in to continue.";
+  if (err.status === 401) {
+    const raw = (err.message || "").trim();
+    if (raw && !looksTechnical(raw) && raw !== "Unauthenticated.") return raw;
+    return "Please sign in to continue.";
+  }
   if (err.status === 403) return "You don’t have permission to do that.";
   if (err.status === 404) return "We couldn’t find what you’re looking for.";
   if (err.status === 409) return "That request was already processed. Refresh and check your orders.";

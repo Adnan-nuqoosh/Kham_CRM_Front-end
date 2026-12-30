@@ -3,20 +3,18 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Mail } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { friendlyApiError, storeApi } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog-data";
 import { t } from "@/lib/i18n";
 import { useShop } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { KRingSpinner } from "@/components/section-loaders";
 import {
   hasErrors,
   sanitizeEmail,
   validateNewsletter,
 } from "@/lib/validation";
-import { Logo } from "@/components/logo";
-import { Button } from "@/components/ui/button";
-
 export function Footer() {
   const pathname = usePathname();
   const locale = useShop((s) => s.locale);
@@ -26,7 +24,49 @@ export function Footer() {
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [nlError, setNlError] = useState<string | null>(null);
-  const hideTopMargin = pathname === "/ritual";
+  const logoRef = useRef<HTMLDivElement>(null);
+  const hideTopMargin = pathname === "/ritual" || pathname === "/";
+
+  useLayoutEffect(() => {
+    const node = logoRef.current;
+    if (!node) return;
+
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let frame = 0;
+
+    const update = () => {
+      frame = 0;
+      if (reduceMotion.matches) {
+        node.style.setProperty("--footer-logo-progress", "1");
+        return;
+      }
+      const rect = node.getBoundingClientRect();
+      const viewport = window.innerHeight || 1;
+      const range = Math.max(Math.min(rect.height * 1.75, viewport * 0.92), 1);
+      const raw = (viewport - rect.top) / range;
+      let progress = Math.min(1, Math.max(0, raw));
+      const atBottom =
+        window.scrollY + viewport >= document.documentElement.scrollHeight - 2;
+      if (atBottom) progress = 1;
+      node.style.setProperty("--footer-logo-progress", progress.toFixed(3));
+    };
+
+    const onScroll = () => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(update);
+    };
+
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    reduceMotion.addEventListener("change", update);
+    return () => {
+      if (frame) window.cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      reduceMotion.removeEventListener("change", update);
+    };
+  }, [pathname]);
   const shopLinks =
     categories.length > 0
       ? categories.slice(0, 6).map((c) => ({
@@ -45,75 +85,96 @@ export function Footer() {
   return (
     <footer
       className={cn(
-        "border-t border-border bg-olive text-cream",
+        "bg-[#44583D] text-[#F6F3EE]",
         !hideTopMargin && "mt-20",
       )}
     >
-      <div className="mx-auto grid max-w-[1440px] gap-10 px-6 py-16 md:grid-cols-2 lg:grid-cols-4">
-        <div>
-          <Logo light />
-          <p className="mt-5 max-w-xs text-sm leading-relaxed text-cream/70">
+      <div className="mx-auto grid max-w-[1600px] gap-12 px-[15px] py-16 lg:grid-cols-4 lg:gap-16 lg:py-20">
+        <div className="w-full">
+          <p className="font-display text-[2rem] leading-[1.1] text-[#F6F3EE] sm:text-[2.35rem] lg:text-[2.6rem]">
+            {locale === "ar"
+              ? "أصيلة دائماً. منتقاة دائماً."
+              : "Always authentic. Always curated."}
+          </p>
+          <p className="mt-6 w-full text-sm leading-relaxed text-[#F6F3EE]/75 lg:max-w-xs">
             {locale === "ar"
               ? "سوق مختارة للجمال والعافية من مصر والمغرب والعالم."
               : "A curated marketplace of authentic beauty, wellness and lifestyle from Egypt, Morocco and around the world."}
           </p>
         </div>
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.2em] text-cream/50">{copy.shop}</p>
-          <ul className="mt-4 space-y-2 text-sm text-cream/80">
-            {shopLinks.map((c) => (
-              <li key={c.id}>
-                <Link href={c.href} className="hover:text-cream">
-                  {locale === "ar" ? c.labelAr : c.label}
+        <div className="grid w-full grid-cols-2 gap-8 lg:contents">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#D7C1AA]">
+              {copy.shop}
+            </p>
+            <ul className="mt-5 space-y-2.5 text-sm text-[#F6F3EE]/80">
+              {shopLinks.map((c) => (
+                <li key={c.id}>
+                  <Link
+                    href={c.href}
+                    className="transition-colors hover:text-[#D7C1AA]"
+                  >
+                    {locale === "ar" ? c.labelAr : c.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#D7C1AA]">
+              {locale === "ar" ? "البيت" : "House"}
+            </p>
+            <ul className="mt-5 space-y-2.5 text-sm text-[#F6F3EE]/80">
+              <li>
+                <Link href="/about" className="transition-colors hover:text-[#D7C1AA]">
+                  {copy.about}
                 </Link>
               </li>
-            ))}
-          </ul>
+              <li>
+                <Link href="/rituals" className="transition-colors hover:text-[#D7C1AA]">
+                  {copy.rituals}
+                </Link>
+              </li>
+              <li>
+                <Link href="/edit" className="transition-colors hover:text-[#D7C1AA]">
+                  {copy.edit}
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/community"
+                  className="transition-colors hover:text-[#D7C1AA]"
+                >
+                  {copy.community}
+                </Link>
+              </li>
+              <li>
+                <Link
+                  href="/for-brands"
+                  className="transition-colors hover:text-[#D7C1AA]"
+                >
+                  {copy.forBrands}
+                </Link>
+              </li>
+            </ul>
+          </div>
         </div>
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.2em] text-cream/50">House</p>
-          <ul className="mt-4 space-y-2 text-sm text-cream/80">
-            <li>
-              <Link href="/about" className="hover:text-cream">
-                {copy.about}
-              </Link>
-            </li>
-            <li>
-              <Link href="/rituals" className="hover:text-cream">
-                {copy.rituals}
-              </Link>
-            </li>
-            <li>
-              <Link href="/edit" className="hover:text-cream">
-                {copy.edit}
-              </Link>
-            </li>
-            <li>
-              <Link href="/community" className="hover:text-cream">
-                {copy.community}
-              </Link>
-            </li>
-            <li>
-              <Link href="/for-brands" className="hover:text-cream">
-                {copy.forBrands}
-              </Link>
-            </li>
-          </ul>
-        </div>
-        <div>
-          <p className="text-[11px] uppercase tracking-[0.2em] text-cream/50">
+        <div className="w-full">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#D7C1AA]">
             {locale === "ar" ? "رسالة خام" : "The KHAM letter"}
           </p>
-          <p className="mt-4 text-sm text-cream/70">
+          <p className="mt-5 text-sm leading-relaxed text-[#F6F3EE]/75">
             {locale === "ar"
               ? "طقوس، إطلاقات، وقصص البيت — مرة في الشهر."
               : "Rituals, launches and house stories — once a month."}
           </p>
           {done ? (
-            <p className="mt-4 text-sm">Welcome. We'll write when it matters.</p>
+            <p className="mt-5 text-sm text-[#F6F3EE]">
+              Welcome. We'll write when it matters.
+            </p>
           ) : (
             <form
-              className="mt-4 flex gap-2"
+              className="mt-5 flex gap-2"
               noValidate
               onSubmit={(e) => {
                 e.preventDefault();
@@ -139,7 +200,7 @@ export function Footer() {
               }}
             >
               <label className="relative flex-1">
-                <Mail className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-cream/40" />
+                <Mail className="absolute start-3 top-1/2 size-4 -translate-y-1/2 text-[#F6F3EE]/45" />
                 <input
                   type="email"
                   value={email}
@@ -150,20 +211,34 @@ export function Footer() {
                   placeholder="email"
                   aria-invalid={Boolean(nlError)}
                   className={cn(
-                    "h-11 w-full rounded-full border bg-olive-soft/40 ps-10 pe-4 text-sm text-cream outline-none placeholder:text-cream/40",
-                    nlError ? "border-cream/60" : "border-cream/20",
+                    "h-11 w-full rounded-full border bg-[#F6F3EE]/8 ps-10 pe-4 text-sm text-[#F6F3EE] outline-none placeholder:text-[#F6F3EE]/40",
+                    nlError
+                      ? "border-[#D7C1AA]"
+                      : "border-[#F6F3EE]/20 focus:border-[#D7C1AA]",
                   )}
                 />
               </label>
-              <Button type="submit" variant="cream" size="sm" disabled={busy}>
-                {busy ? "…" : "Join"}
-              </Button>
+              <button
+                type="submit"
+                disabled={busy}
+                className={
+                  busy
+                    ? "kham-cta is-processing inline-flex h-11 shrink-0 items-center justify-center rounded-full px-5 text-[11px] font-semibold uppercase tracking-[0.16em]"
+                    : "kham-cta inline-flex h-11 shrink-0 items-center justify-center rounded-full px-5 text-[11px] font-semibold uppercase tracking-[0.16em] disabled:opacity-50"
+                }
+              >
+                {busy ? <KRingSpinner size={20} tone="cream" /> : "Join"}
+              </button>
             </form>
           )}
-          {nlError ? <p className="mt-2 text-xs text-cream/80">{nlError}</p> : null}
+          {nlError ? (
+            <p className="mt-2 text-xs text-[#D7C1AA]">{nlError}</p>
+          ) : null}
           <a
-            href="https://instagram.com"
-            className="mt-6 inline-flex items-center gap-2 text-sm text-cream/70 hover:text-cream"
+            href="https://instagram.com/khamcairo"
+            target="_blank"
+            rel="noreferrer"
+            className="mt-6 inline-flex items-center gap-2 text-sm text-[#F6F3EE]/75 transition-colors hover:text-[#D7C1AA]"
           >
             <svg
               viewBox="0 0 24 24"
@@ -183,8 +258,20 @@ export function Footer() {
           </a>
         </div>
       </div>
-      <div className="border-t border-cream/10 px-6 py-4 text-[11px] tracking-[0.08em] text-cream/50">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2">
+      <div
+        ref={logoRef}
+        className="footer-logo-reveal flex justify-center px-[15px] pb-10 pt-2"
+      >
+        <Link href="/" aria-label="KHAM Cairo home">
+          <img
+            src="/brand/kham-cairo-white.png"
+            alt="KHAM Cairo"
+            className="h-auto w-[300px] sm:w-[400px] lg:w-[560px]"
+          />
+        </Link>
+      </div>
+      <div className="border-t border-[#D7C1AA]/25 px-[15px] py-5 text-[11px] tracking-[0.08em] text-[#F6F3EE]/55">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
           <p>© 2026 KHAM Cairo. Cairo, Egypt.</p>
           <p>Always authentic. Always curated.</p>
         </div>

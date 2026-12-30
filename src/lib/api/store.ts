@@ -1,4 +1,5 @@
-import { apiRequest, getStoreLocale, getStoreMarketId } from "./client";
+import { apiRequest, getStoreLocale, getStoreMarket } from "./client";
+import { resolveMarketId } from "@/lib/markets";
 import type {
   PartnerApplicationInput,
   StorefrontAddress,
@@ -32,7 +33,16 @@ function localeQuery(locale?: StorefrontLocale) {
 }
 
 function marketId(market?: number) {
-  return market ?? getStoreMarketId();
+  return market ?? resolveMarketId(getStoreMarket());
+}
+
+function pageCount(meta: Record<string, unknown> | undefined) {
+  const nested =
+    meta && typeof meta.pagination === "object" && meta.pagination
+      ? (meta.pagination as { last_page?: unknown })
+      : null;
+  const last = Number(nested?.last_page ?? meta?.last_page ?? 1);
+  return Number.isFinite(last) && last > 0 ? last : 1;
 }
 
 async function collectPages<T>(
@@ -41,15 +51,15 @@ async function collectPages<T>(
   ) => Promise<{ data: T[]; meta: Record<string, unknown> }>,
   maxPages = 20,
 ): Promise<T[]> {
-  const all: T[] = [];
-  let page = 1;
-  while (page <= maxPages) {
-    const res = await fetchPage(page);
-    all.push(...(res.data ?? []));
-    const last = Number(res.meta?.last_page ?? 1);
-    if (!Number.isFinite(last) || page >= last) break;
-    page += 1;
-  }
+  const first = await fetchPage(1);
+  const all = [...(first.data ?? [])];
+  const last = Math.min(pageCount(first.meta), maxPages);
+  if (last <= 1) return all;
+
+  const rest = await Promise.all(
+    Array.from({ length: last - 1 }, (_, index) => fetchPage(index + 2)),
+  );
+  for (const res of rest) all.push(...(res.data ?? []));
   return all;
 }
 
@@ -92,9 +102,52 @@ export const storeApi = {
     });
   },
 
+  forgotPassword(payload: { email: string }) {
+    return apiRequest<null>("/storefront/auth/forgot-password", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
+  resetPassword(payload: {
+    email: string;
+    token: string;
+    password: string;
+    password_confirmation: string;
+  }) {
+    return apiRequest<null>("/storefront/auth/reset-password", {
+      method: "POST",
+      body: payload,
+    });
+  },
+
   me() {
     return apiRequest<StorefrontCustomer>("/storefront/auth/me", {
       auth: true,
+    });
+  },
+
+  updateProfile(payload: {
+    first_name?: string;
+    last_name?: string | null;
+    phone?: string;
+  }) {
+    return apiRequest<StorefrontCustomer>("/storefront/auth/me", {
+      method: "PATCH",
+      auth: true,
+      body: payload,
+    });
+  },
+
+  changePassword(payload: {
+    current_password: string;
+    password: string;
+    password_confirmation: string;
+  }) {
+    return apiRequest<null>("/storefront/auth/change-password", {
+      method: "POST",
+      auth: true,
+      body: payload,
     });
   },
 
@@ -212,13 +265,17 @@ export const storeApi = {
       postal_code?: string | null;
       country_code: string;
     };
+    coupon_code?: string | null;
   }) {
+    const { coupon_code, ...rest } = payload;
+    const coupon = coupon_code?.trim() || "";
     return apiRequest<StorefrontCheckoutResult>("/storefront/checkout", {
       method: "POST",
       auth: true,
       body: {
-        ...payload,
+        ...rest,
         market_id: marketId(payload.market_id),
+        ...(coupon ? { coupon_code: coupon } : {}),
       },
     });
   },
@@ -243,15 +300,19 @@ export const storeApi = {
       postal_code?: string | null;
       country_code: string;
     };
+    coupon_code?: string | null;
   }) {
+    const { coupon_code, ...rest } = payload;
+    const coupon = coupon_code?.trim() || "";
     return apiRequest<StorefrontCheckoutResult>(
       "/storefront/checkout/sandbox",
       {
         method: "POST",
         auth: true,
         body: {
-          ...payload,
+          ...rest,
           market_id: marketId(payload.market_id),
+          ...(coupon ? { coupon_code: coupon } : {}),
         },
       },
     );
@@ -370,9 +431,22 @@ export const storeApi = {
   },
 
   async allProducts(market?: number) {
+    return storeApi.queryProducts({ market, per_page: 100 });
+  },
+
+  async queryProducts(
+    params: {
+      market?: number;
+      search?: string;
+      brand?: string;
+      category?: string;
+      sort?: "newest" | "name" | "price_asc" | "price_desc";
+      per_page?: number;
+    } = {},
+  ) {
     return collectPages((page) =>
       storeApi
-        .products({ market, page, per_page: 100 })
+        .products({ ...params, page, per_page: params.per_page ?? 100 })
         .then((r) => ({ data: r.data, meta: r.meta })),
     );
   },
@@ -456,10 +530,10 @@ export const storeApi = {
     );
   },
 
-  ritual(slug: string) {
+  ritual(slug: string, locale?: StorefrontLocale) {
     return apiRequest<StorefrontRitual>(
       `/storefront/rituals/${encodeURIComponent(slug)}`,
-      { query: localeQuery() },
+      { query: localeQuery(locale) },
     );
   },
 
@@ -489,19 +563,23 @@ export const storeApi = {
 
   /**
    * Public non-binding quote. Requires shipping city/country.
-   * Coupons and client prices are not accepted by the API.
+   * coupon_code is accepted only when settings.features.coupons_enabled is true.
    */
   quote(payload: {
     market_id?: number;
     items: Array<{ variant_id: number; quantity: number }>;
     shipping_address: { country_code: string; city: string };
+    coupon_code?: string | null;
   }) {
+    const coupon = payload.coupon_code?.trim() || "";
     return apiRequest<StorefrontQuote>("/storefront/checkout/quote", {
       method: "POST",
+      auth: Boolean(coupon),
       body: {
         market_id: marketId(payload.market_id),
         items: payload.items,
         shipping_address: payload.shipping_address,
+        ...(coupon ? { coupon_code: coupon } : {}),
       },
       query: localeQuery(),
     });

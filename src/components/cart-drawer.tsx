@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { Minus, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { FREE_SHIPPING_EGP, formatMoney } from "@/lib/money";
+import { formatMoney } from "@/lib/money";
 import { useCatalog } from "@/lib/catalog-data";
 import { t } from "@/lib/i18n";
 import { cartCount, cartTotal, useShop } from "@/lib/store";
+import { useCartShipping } from "@/lib/use-cart-shipping";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +23,7 @@ export function CartDrawer() {
   const locale = useShop((s) => s.locale);
   const { currencyCode } = useCatalog();
   const copy = t(locale);
+  const shipping = useCartShipping(cart);
 
   useEffect(() => {
     const on = () => setOpen(true);
@@ -50,8 +52,6 @@ export function CartDrawer() {
   }, [present]);
 
   const total = cartTotal(cart);
-  const remain = Math.max(0, FREE_SHIPPING_EGP - total);
-  const progress = Math.min(100, (total / FREE_SHIPPING_EGP) * 100);
 
   if (!present) return null;
 
@@ -88,17 +88,15 @@ export function CartDrawer() {
           </button>
         </div>
         <div className="border-b border-border px-5 py-3">
-          <p className="text-xs text-muted">
-            {remain === 0
-              ? copy.freeShip
-              : `${formatMoney(remain, currencyCode)} to free delivery in Egypt`}
-          </p>
-          <div className="mt-2 h-1 overflow-hidden rounded-full bg-sand">
-            <div
-              className="h-full bg-olive transition-[width] duration-300"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
+          <p className="text-xs text-muted">{shipping.message}</p>
+          {shipping.showProgress ? (
+            <div className="mt-2 h-1 overflow-hidden rounded-full bg-sand">
+              <div
+                className="h-full bg-olive transition-[width] duration-300"
+                style={{ width: `${shipping.progress}%` }}
+              />
+            </div>
+          ) : null}
         </div>
         <div className="flex-1 overflow-y-auto px-5 py-4">
           {cart.length === 0 ? (

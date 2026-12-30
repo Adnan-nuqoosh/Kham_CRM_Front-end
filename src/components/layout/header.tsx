@@ -14,6 +14,7 @@ import { useEffect, useState } from "react";
 import { useCatalog } from "@/lib/catalog-data";
 import { marketSelectOptions } from "@/lib/markets";
 import { t } from "@/lib/i18n";
+import { wishlistHref } from "@/lib/account-href";
 import { cartCount, useHydrated, useShop } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/logo";
@@ -109,6 +110,10 @@ function TopUtils({ compact = false }: { compact?: boolean }) {
   const marketSwitching = useShop((s) => s.marketSwitching);
   const locale = useShop((s) => s.locale);
   const setLocale = useShop((s) => s.setLocale);
+  const token = useShop((s) => s.token);
+  const accountsEnabled = useShop((s) => s.customerAccountsEnabled);
+  const wishlistEnabled = useShop((s) => s.wishlistEnabled);
+  const hydrated = useHydrated();
   const copy = t(locale);
 
   return (
@@ -132,10 +137,16 @@ function TopUtils({ compact = false }: { compact?: boolean }) {
       >
         {locale === "en" ? "العربية" : "English"}
       </button>
-      <AccountButton light />
-      <Link href="/wishlist" aria-label={copy.wishlist} className="hidden sm:block">
-        <Heart className="size-4" strokeWidth={1.4} />
-      </Link>
+      {accountsEnabled ? <AccountButton light /> : null}
+      {wishlistEnabled ? (
+        <Link
+          href={wishlistHref(Boolean(hydrated && token), accountsEnabled)}
+          aria-label={copy.wishlist}
+          className="hidden sm:block"
+        >
+          <Heart className="size-4" strokeWidth={1.4} />
+        </Link>
+      ) : null}
       <BagButton light />
     </div>
   );
@@ -176,6 +187,9 @@ export function Header() {
   const { categories } = useCatalog();
   const menuCategories = categories.filter((c) => c.parentId == null);
   const { openSearch, openMenu } = useShopOpen();
+  const token = useShop((s) => s.token);
+  const wishlistEnabled = useShop((s) => s.wishlistEnabled);
+  const hydrated = useHydrated();
   const [shopOpen, setShopOpen] = useState(false);
 
   return (
@@ -275,9 +289,14 @@ export function Header() {
             </Link>
           </nav>
           <div className="hidden items-center gap-3 lg:flex xl:hidden">
-            <Link href="/wishlist" aria-label={copy.wishlist}>
-              <Heart className="size-5" strokeWidth={1.4} />
-            </Link>
+            {wishlistEnabled ? (
+              <Link
+                href={wishlistHref(Boolean(hydrated && token))}
+                aria-label={copy.wishlist}
+              >
+                <Heart className="size-5" strokeWidth={1.4} />
+              </Link>
+            ) : null}
             <BagButton />
           </div>
         </div>
@@ -290,6 +309,9 @@ export function MobileNav() {
   const [open, setOpen] = useState(false);
   const locale = useShop((s) => s.locale);
   const user = useShop((s) => s.user);
+  const token = useShop((s) => s.token);
+  const accountsEnabled = useShop((s) => s.customerAccountsEnabled);
+  const wishlistEnabled = useShop((s) => s.wishlistEnabled);
   const copy = t(locale);
   const { categories } = useCatalog();
   const { openSignIn } = useShopOpen();
@@ -337,20 +359,28 @@ export function MobileNav() {
         <Link href="/community" onClick={() => setOpen(false)} className="py-3 font-display text-2xl">
           {copy.community}
         </Link>
-        <Link href="/wishlist" onClick={() => setOpen(false)} className="py-3 text-sm uppercase tracking-[0.16em]">
-          {copy.wishlist}
-        </Link>
-        <button
-          type="button"
-          className="mt-4 flex items-center gap-2 text-sm uppercase tracking-[0.16em]"
-          onClick={() => {
-            setOpen(false);
-            openSignIn();
-          }}
-        >
-          <User className="size-4" />{" "}
-          {hydrated && user ? displayName(user.name) : copy.signIn}
-        </button>
+        {wishlistEnabled ? (
+          <Link
+            href={wishlistHref(Boolean(hydrated && token), accountsEnabled)}
+            onClick={() => setOpen(false)}
+            className="py-3 text-sm uppercase tracking-[0.16em]"
+          >
+            {copy.wishlist}
+          </Link>
+        ) : null}
+        {accountsEnabled ? (
+          <button
+            type="button"
+            className="mt-4 flex items-center gap-2 text-sm uppercase tracking-[0.16em]"
+            onClick={() => {
+              setOpen(false);
+              openSignIn();
+            }}
+          >
+            <User className="size-4" />{" "}
+            {hydrated && user ? displayName(user.name) : copy.signIn}
+          </button>
+        ) : null}
       </nav>
       <div className="mt-6 grid grid-cols-4 gap-3 px-6">
         {categories.slice(0, 8).map((c) => (

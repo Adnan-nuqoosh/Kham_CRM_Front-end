@@ -1,16 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import { Heart, Minus, Plus } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
+import {
+  Droplets,
+  FileText,
+  Heart,
+  Leaf,
+  MessageCircle,
+  Minus,
+  Plus,
+} from "lucide-react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/money";
 import {
   friendlyApiError,
+  hasLaterPage,
+  paginationFromMeta,
   storeApi,
   type StorefrontReviewSummary,
 } from "@/lib/api";
+import { accountHref } from "@/lib/account-href";
 import { useCatalog } from "@/lib/catalog-data";
 import { t } from "@/lib/i18n";
 import { useShop } from "@/lib/store";
@@ -24,24 +35,83 @@ import {
 import { FieldError } from "@/components/field-error";
 import { Button } from "@/components/ui/button";
 import { ProductCard } from "@/components/product-card";
+import {
+  ButtonBusy,
+  processingLabel,
+  SectionLoader,
+} from "@/components/section-loaders";
 import { StarRating } from "@/components/star-rating";
 import { Select } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
+type ReviewPageResult = {
+  data: StorefrontReviewSummary;
+  pagination: ReturnType<typeof paginationFromMeta>;
+};
+
+const reviewRequests = new Map<string, Promise<ReviewPageResult>>();
+
+function reviewCacheKey(productKey: string, page: number) {
+  return `${productKey}:${page}`;
+}
+
+function loadReviews(productKey: string, page = 1) {
+  const cacheKey = reviewCacheKey(productKey, page);
+  const cached = reviewRequests.get(cacheKey);
+  if (cached) return cached;
+  const request = storeApi
+    .productReviews(productKey, { page, per_page: 10 })
+    .then((res) => ({
+      data: res.data,
+      pagination: paginationFromMeta(res.meta),
+    }))
+    .catch((err) => {
+      reviewRequests.delete(cacheKey);
+      throw err;
+    });
+  reviewRequests.set(cacheKey, request);
+  return request;
+}
+
+function clearReviewCache(productKey: string) {
+  for (const key of reviewRequests.keys()) {
+    if (key.startsWith(`${productKey}:`)) reviewRequests.delete(key);
+  }
+}
+
 export default function ProductPage() {
+  return (
+    <Suspense
+      fallback={
+        <SectionLoader label="Loading product" />
+      }
+    >
+      <ProductPageContent />
+    </Suspense>
+  );
+}
+
+function ProductPageContent() {
   const params = useParams();
+  const searchParams = useSearchParams();
   const slug = String(params.slug ?? "");
+  const orderItemFromQuery = sanitizeDigits(
+    searchParams.get("order_item") ?? "",
+    12,
+  );
   const {
     getProduct,
     getBrand,
     relatedProducts,
     fetchProduct,
     currencyCode,
-    loading,
   } = useCatalog();
   const [product, setProduct] = useState(() => getProduct(slug));
   const [ready, setReady] = useState(Boolean(getProduct(slug)));
   const [reviews, setReviews] = useState<StorefrontReviewSummary | null>(null);
+  const [reviewPage, setReviewPage] = useState(1);
+  const [reviewLastPage, setReviewLastPage] = useState(1);
+  const [reviewMoreBusy, setReviewMoreBusy] = useState(false);
   const [activeImage, setActiveImage] = useState(0);
   const [variantId, setVariantId] = useState<number | null>(null);
   const addToCart = useShop((s) => s.addToCart);
@@ -50,11 +120,14 @@ export default function ProductPage() {
   const locale = useShop((s) => s.locale);
   const marketCode = useShop((s) => s.marketCode);
   const token = useShop((s) => s.token);
+  const accountsEnabled = useShop((s) => s.customerAccountsEnabled);
+  const wishlistEnabled = useShop((s) => s.wishlistEnabled);
   const viewProduct = useShop((s) => s.viewProduct);
   const copy = t(locale);
   const [qty, setQty] = useState(1);
-  const [tab, setTab] = useState<"story" | "use" | "in">("story");
-  const [reviewOrderItemId, setReviewOrderItemId] = useState("");
+  const [tab, setTab] = useState<
+    "description" | "use" | "ingredients" | "reviews"
+  >(() => (orderItemFromQuery ? "reviews" : "description"));
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewTitle, setReviewTitle] = useState("");
   const [reviewBody, setReviewBody] = useState("");
@@ -96,12 +169,15 @@ export default function ProductPage() {
   }, [product?.slug, viewProduct]);
 
   useEffect(() => {
-    if (!product?.id && !product?.slug) return;
+    const productKey = product?.slug || (product?.id != null ? String(product.id) : "");
+    if (!productKey) return;
     let cancelled = false;
-    void storeApi
-      .productReviews(product.slug || product.id)
-      .then((res) => {
-        if (!cancelled) setReviews(res.data);
+    void loadReviews(productKey, 1)
+      .then((result) => {
+        if (cancelled) return;
+        setReviews(result.data);
+        setReviewPage(result.pagination.currentPage);
+        setReviewLastPage(result.pagination.lastPage);
       })
       .catch(() => {
         if (!cancelled) setReviews(null);
@@ -111,12 +187,14 @@ export default function ProductPage() {
     };
   }, [product?.id, product?.slug]);
 
+  const linkedOrderItemId = orderItemFromQuery;
+
   async function submitReview(e: React.FormEvent) {
     e.preventDefault();
     if (!product) return;
     setReviewMsg(null);
     const nextErrors = validateReview({
-      orderItemId: reviewOrderItemId,
+      orderItemId: linkedOrderItemId,
       rating: reviewRating,
       title: reviewTitle,
       body: reviewBody,
@@ -129,7 +207,7 @@ export default function ProductPage() {
     setReviewBusy(true);
     try {
       await storeApi.submitReview(product.slug || product.id, {
-        order_item_id: Number(reviewOrderItemId),
+        order_item_id: Number(linkedOrderItemId),
         rating: reviewRating,
         title: reviewTitle.trim() || null,
         body: reviewBody.trim() || null,
@@ -137,8 +215,9 @@ export default function ProductPage() {
       setReviewMsg("Review submitted for moderation. Thank you.");
       setReviewTitle("");
       setReviewBody("");
-      setReviewOrderItemId("");
       setReviewErrors({});
+      const productKey = product.slug || String(product.id);
+      clearReviewCache(productKey);
     } catch (err) {
       setReviewMsg(
         friendlyApiError(
@@ -160,9 +239,11 @@ export default function ProductPage() {
     );
   }, [product, variantId]);
 
-  if (!ready || loading) {
+  if (!ready) {
     return (
-      <p className="px-6 py-20 text-center text-sm text-muted">Loading product…</p>
+      <SectionLoader
+        label={locale === "ar" ? "جارٍ تحميل المنتج" : "Loading product"}
+      />
     );
   }
 
@@ -181,6 +262,29 @@ export default function ProductPage() {
   const name = locale === "ar" ? product.nameAr : product.name;
   const loved = wishlist.includes(product.slug);
   const related = relatedProducts(product);
+  const reviewCount = reviews?.review_count ?? product.reviews ?? 0;
+  const productTabs = [
+    {
+      key: "description" as const,
+      label: locale === "ar" ? "الوصف" : "Description",
+      icon: FileText,
+    },
+    {
+      key: "use" as const,
+      label: locale === "ar" ? "طريقة الاستخدام" : "How to use",
+      icon: Droplets,
+    },
+    {
+      key: "ingredients" as const,
+      label: locale === "ar" ? "المكوّنات الرئيسية" : "Key Ingredients",
+      icon: Leaf,
+    },
+    {
+      key: "reviews" as const,
+      label: `${locale === "ar" ? "التقييمات" : "Reviews"} (${reviewCount})`,
+      icon: MessageCircle,
+    },
+  ];
   const gallery = product.gallery.length
     ? product.gallery
     : [{ url: product.image, alt: name }];
@@ -346,8 +450,10 @@ export default function ProductPage() {
                 <Plus className="size-3.5" />
               </button>
             </div>
-            <Button
+            <button
+              type="button"
               disabled={!canAdd}
+              className="kham-cta inline-flex h-11 items-center justify-center rounded-full px-6 text-xs font-semibold uppercase tracking-[0.16em] disabled:pointer-events-none disabled:opacity-50"
               onClick={() => {
                 if (!selectedVariant?.id) {
                   toast.error("This product has no sellable variant yet.");
@@ -377,216 +483,295 @@ export default function ProductPage() {
                 : !inStock
                   ? "Out of stock"
                   : copy.add}
-            </Button>
-            <button
-              type="button"
-              aria-label="Wishlist"
-              onClick={() => void toggleWishlist(product.slug, product.id)}
-              className={cn(
-                "grid size-11 place-items-center rounded-full border border-border",
-                loved && "bg-olive text-cream",
-              )}
-            >
-              <Heart className={cn("size-4", loved && "fill-current")} strokeWidth={1.4} />
             </button>
-          </div>
-          <div className="mt-10 border-t border-border pt-6">
-            <div className="flex gap-4 text-xs uppercase tracking-[0.16em]">
-              {(
-                [
-                  ["story", "Story"],
-                  ["use", "How to use"],
-                  ["in", "Ingredients"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setTab(key)}
-                  className={cn(
-                    tab === key ? "text-ink" : "text-muted hover:text-ink",
-                  )}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <div className="mt-4 text-sm leading-relaxed text-ink/80">
-              {tab === "story" &&
-                (locale === "ar" ? product.descriptionAr : product.description)}
-              {tab === "use" && (product.howTo || "—")}
-              {tab === "in" &&
-                (product.linkedIngredients.length > 0 ? (
-                  <ul className="space-y-3">
-                    {product.linkedIngredients.map((ing) => (
-                      <li key={ing.id}>
-                        <Link
-                          href={`/ingredients/${ing.slug}`}
-                          className="font-medium text-ink underline-offset-2 hover:underline"
-                        >
-                          {ing.name}
-                        </Link>
-                        {ing.description ? (
-                          <p className="mt-1 text-ink/70">{ing.description}</p>
-                        ) : null}
-                      </li>
-                    ))}
-                  </ul>
-                ) : product.ingredients.length ? (
-                  product.ingredients.join(", ")
-                ) : (
-                  "—"
-                ))}
-            </div>
+            {wishlistEnabled ? (
+              <button
+                type="button"
+                aria-label="Wishlist"
+                onClick={() => void toggleWishlist(product.slug, product.id)}
+                className={cn(
+                  "grid size-11 place-items-center rounded-full border border-border",
+                  loved && "bg-olive text-cream",
+                )}
+              >
+                <Heart className={cn("size-4", loved && "fill-current")} strokeWidth={1.4} />
+              </button>
+            ) : null}
           </div>
         </div>
       </div>
-      <section className="mt-16 max-w-2xl">
-        <h2 className="font-display text-3xl">Reviews</h2>
-        {reviews && reviews.reviews.length > 0 ? (
-          <ul className="mt-6 space-y-5">
-            {reviews.reviews.map((r) => (
-              <li key={r.id} className="border-b border-border pb-5">
-                <div className="flex items-center gap-3">
-                  <StarRating rating={r.rating} />
-                  <span className="text-xs text-muted">
-                    {r.reviewer_name}
-                    {r.verified_purchase ? " · Verified" : ""}
-                  </span>
-                </div>
-                {r.title ? (
-                  <p className="mt-2 text-sm font-medium">{r.title}</p>
-                ) : null}
-                {r.body ? (
-                  <p className="mt-1 text-sm text-ink/80">{r.body}</p>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="mt-4 text-sm text-muted">No reviews yet.</p>
-        )}
+      <section className="product-tabs">
+        <div className="product-tabs-bar" role="tablist" aria-label={locale === "ar" ? "تفاصيل المنتج" : "Product details"}>
+          {productTabs.map((item) => {
+            const Icon = item.icon;
+            const selected = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setTab(item.key)}
+                className={cn("product-tab", selected && "is-active")}
+              >
+                <Icon strokeWidth={1.6} />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="product-tabs-panel" role="tabpanel">
+          {tab === "description" ? (
+            <div className="space-y-4 text-sm leading-relaxed">
+              <p>
+                {locale === "ar" ? product.descriptionAr : product.description}
+              </p>
+            </div>
+          ) : null}
+          {tab === "use" ? (
+            <p className="text-sm leading-relaxed">{product.howTo || "—"}</p>
+          ) : null}
+          {tab === "ingredients" ? (
+            product.linkedIngredients.length > 0 ? (
+              <ul className="space-y-3 text-sm leading-relaxed">
+                {product.linkedIngredients.map((ing) => (
+                  <li key={ing.id}>
+                    <Link
+                      href={`/ingredients/${ing.slug}`}
+                      className="font-medium text-[#44583D] underline-offset-2 hover:underline"
+                    >
+                      {ing.name}
+                    </Link>
+                    {ing.description ? (
+                      <p className="mt-1 text-[#44583D]/75">{ing.description}</p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm leading-relaxed">
+                {product.ingredients.length
+                  ? product.ingredients.join(", ")
+                  : "—"}
+              </p>
+            )
+          ) : null}
+          {tab === "reviews" ? (
+            <div>
+              {reviews && reviews.reviews.length > 0 ? (
+                <ul className="space-y-5">
+                  {reviews.reviews.map((r) => (
+                    <li key={r.id} className="border-b border-[#d7c1aa]/70 pb-5">
+                      <div className="flex items-center gap-3">
+                        <StarRating rating={r.rating} />
+                        <span className="text-xs text-[#44583D]/70">
+                          {r.reviewer_name}
+                          {r.verified_purchase ? " · Verified" : ""}
+                        </span>
+                      </div>
+                      {r.title ? (
+                        <p className="mt-2 text-sm font-medium">{r.title}</p>
+                      ) : null}
+                      {r.body ? (
+                        <p className="mt-1 text-sm text-[#44583D]/80">{r.body}</p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-[#44583D]/75">
+                  {locale === "ar" ? "لا توجد تقييمات بعد." : "No reviews yet."}
+                </p>
+              )}
+              {hasLaterPage({
+                currentPage: reviewPage,
+                lastPage: reviewLastPage,
+                perPage: 10,
+                total: reviews?.review_count ?? 0,
+              }) ? (
+                <button
+                  type="button"
+                  className="mt-6 text-sm underline underline-offset-4"
+                  disabled={reviewMoreBusy}
+                  onClick={() => {
+                    const productKey =
+                      product.slug || String(product.id);
+                    const nextPage = reviewPage + 1;
+                    setReviewMoreBusy(true);
+                    void loadReviews(productKey, nextPage)
+                      .then((result) => {
+                        setReviews((prev) => ({
+                          ...result.data,
+                          reviews: [
+                            ...(prev?.reviews ?? []),
+                            ...result.data.reviews.filter(
+                              (review) =>
+                                !(prev?.reviews ?? []).some(
+                                  (existing) => existing.id === review.id,
+                                ),
+                            ),
+                          ],
+                        }));
+                        setReviewPage(result.pagination.currentPage || nextPage);
+                        setReviewLastPage(result.pagination.lastPage);
+                      })
+                      .catch(() => {
+                        /* keep the reviews already shown */
+                      })
+                      .finally(() => setReviewMoreBusy(false));
+                  }}
+                >
+                  {reviewMoreBusy
+                    ? locale === "ar"
+                      ? "جارٍ التحميل…"
+                      : "Loading…"
+                    : locale === "ar"
+                      ? "المزيد من التقييمات"
+                      : "Load more reviews"}
+                </button>
+              ) : null}
 
-        {token ? (
-          <form
-            onSubmit={submitReview}
-            noValidate
-            className="mt-10 space-y-3 border-t border-border pt-8"
-          >
-            <h3 className="font-display text-2xl">Write a review</h3>
-            <p className="text-xs text-muted">
-              Requires a delivered order item id from your purchase of this
-              product.
-            </p>
-            <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-              Order item id
-              <input
-                type="number"
-                min={1}
-                value={reviewOrderItemId}
-                onChange={(e) => {
-                  setReviewOrderItemId(sanitizeDigits(e.target.value));
-                  setReviewErrors((prev) => {
-                    const next = { ...prev };
-                    delete next.orderItemId;
-                    return next;
-                  });
-                }}
-                inputMode="numeric"
-                aria-invalid={Boolean(reviewErrors.orderItemId)}
-                className={inputClass(
-                  Boolean(reviewErrors.orderItemId),
-                  "mt-2 h-11 w-full rounded-full border border-border bg-paper px-4 text-sm outline-none",
-                )}
-              />
-              <FieldError message={reviewErrors.orderItemId} />
-            </label>
-            <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-              Rating
-              <Select
-                label="Rating"
-                fullWidth
-                className="mt-2"
-                value={String(reviewRating)}
-                onChange={(v) => {
-                  setReviewRating(Number(v));
-                  setReviewErrors((prev) => {
-                    const next = { ...prev };
-                    delete next.rating;
-                    return next;
-                  });
-                }}
-                options={[5, 4, 3, 2, 1].map((n) => ({
-                  value: String(n),
-                  label: `${n} stars`,
-                }))}
-              />
-              <FieldError message={reviewErrors.rating} />
-            </label>
-            <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-              Title
-              <input
-                value={reviewTitle}
-                onChange={(e) => {
-                  setReviewTitle(e.target.value);
-                  setReviewErrors((prev) => {
-                    const next = { ...prev };
-                    delete next.title;
-                    return next;
-                  });
-                }}
-                maxLength={150}
-                aria-invalid={Boolean(reviewErrors.title)}
-                className={inputClass(
-                  Boolean(reviewErrors.title),
-                  "mt-2 h-11 w-full rounded-full border border-border bg-paper px-4 text-sm outline-none",
-                )}
-              />
-              <FieldError message={reviewErrors.title} />
-            </label>
-            <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-              Review
-              <textarea
-                value={reviewBody}
-                onChange={(e) => {
-                  setReviewBody(e.target.value);
-                  setReviewErrors((prev) => {
-                    const next = { ...prev };
-                    delete next.body;
-                    return next;
-                  });
-                }}
-                rows={4}
-                maxLength={3000}
-                aria-invalid={Boolean(reviewErrors.body)}
-                className={inputClass(
-                  Boolean(reviewErrors.body),
-                  "mt-2 w-full rounded-2xl border border-border bg-paper px-4 py-3 text-sm outline-none",
-                )}
-              />
-              <FieldError message={reviewErrors.body} />
-            </label>
-            {reviewMsg ? (
-              <p className="rounded-xl bg-sand/70 px-4 py-3 text-sm">{reviewMsg}</p>
-            ) : null}
-            <Button type="submit" disabled={reviewBusy}>
-              {reviewBusy ? "Submitting…" : "Submit review"}
-            </Button>
-          </form>
-        ) : (
-          <p className="mt-8 text-sm text-muted">
-            <button
-              type="button"
-              className="underline underline-offset-4"
-              onClick={() =>
-                window.dispatchEvent(new Event("kham:open-signin"))
-              }
-            >
-              Sign in
-            </button>{" "}
-            to review a delivered purchase.
-          </p>
-        )}
+              {token && accountsEnabled ? (
+                linkedOrderItemId ? (
+                <form
+                  onSubmit={submitReview}
+                  noValidate
+                  className="mt-10 max-w-2xl space-y-3 border-t border-[#d7c1aa]/70 pt-8"
+                >
+                  <h3 className="font-display text-2xl text-[#44583D]">
+                    {locale === "ar" ? "اكتب تقييماً" : "Write a review"}
+                  </h3>
+                  <p className="text-xs text-[#44583D]/70">
+                    {locale === "ar"
+                      ? "هذا التقييم مرتبط بعملية شراء تم تسليمها."
+                      : "This review is linked to your delivered purchase."}
+                  </p>
+                  <FieldError message={reviewErrors.orderItemId} />
+                  <label className="block text-xs uppercase tracking-[0.16em] text-[#44583D]/70">
+                    Rating
+                    <Select
+                      label="Rating"
+                      fullWidth
+                      className="mt-2"
+                      value={String(reviewRating)}
+                      onChange={(v) => {
+                        setReviewRating(Number(v));
+                        setReviewErrors((prev) => {
+                          const next = { ...prev };
+                          delete next.rating;
+                          return next;
+                        });
+                      }}
+                      options={[5, 4, 3, 2, 1].map((n) => ({
+                        value: String(n),
+                        label: `${n} stars`,
+                      }))}
+                    />
+                    <FieldError message={reviewErrors.rating} />
+                  </label>
+                  <label className="block text-xs uppercase tracking-[0.16em] text-[#44583D]/70">
+                    Title
+                    <input
+                      value={reviewTitle}
+                      onChange={(e) => {
+                        setReviewTitle(e.target.value);
+                        setReviewErrors((prev) => {
+                          const next = { ...prev };
+                          delete next.title;
+                          return next;
+                        });
+                      }}
+                      maxLength={150}
+                      aria-invalid={Boolean(reviewErrors.title)}
+                      className={inputClass(
+                        Boolean(reviewErrors.title),
+                        "mt-2 h-11 w-full rounded-full border border-border bg-white px-4 text-sm outline-none",
+                      )}
+                    />
+                    <FieldError message={reviewErrors.title} />
+                  </label>
+                  <label className="block text-xs uppercase tracking-[0.16em] text-[#44583D]/70">
+                    Review
+                    <textarea
+                      value={reviewBody}
+                      onChange={(e) => {
+                        setReviewBody(e.target.value);
+                        setReviewErrors((prev) => {
+                          const next = { ...prev };
+                          delete next.body;
+                          return next;
+                        });
+                      }}
+                      rows={4}
+                      maxLength={3000}
+                      aria-invalid={Boolean(reviewErrors.body)}
+                      className={inputClass(
+                        Boolean(reviewErrors.body),
+                        "mt-2 w-full rounded-2xl border border-border bg-white px-4 py-3 text-sm outline-none",
+                      )}
+                    />
+                    <FieldError message={reviewErrors.body} />
+                  </label>
+                  {reviewMsg ? (
+                    <p className="rounded-xl bg-white px-4 py-3 text-sm">{reviewMsg}</p>
+                  ) : null}
+                  <Button
+                    type="submit"
+                    className={reviewBusy ? "is-processing" : undefined}
+                    disabled={reviewBusy}
+                  >
+                    {reviewBusy ? (
+                      <ButtonBusy label={processingLabel(locale === "ar")} />
+                    ) : (
+                      "Submit review"
+                    )}
+                  </Button>
+                </form>
+                ) : (
+                  <p className="mt-8 text-sm text-[#44583D]/75">
+                    {locale === "ar" ? (
+                      <>
+                        لكتابة تقييم، افتح طلباً تم تسليمه ثم اختر{" "}
+                        <Link
+                          href={accountHref("orders")}
+                          className="underline underline-offset-4"
+                        >
+                          اكتب تقييماً
+                        </Link>{" "}
+                        بجانب المنتج.
+                      </>
+                    ) : (
+                      <>
+                        To review this product, open a delivered order and
+                        choose{" "}
+                        <Link
+                          href={accountHref("orders")}
+                          className="underline underline-offset-4"
+                        >
+                          Write a review
+                        </Link>{" "}
+                        next to the item.
+                      </>
+                    )}
+                  </p>
+                )
+              ) : accountsEnabled ? (
+                <p className="mt-8 text-sm text-[#44583D]/75">
+                  <button
+                    type="button"
+                    className="underline underline-offset-4"
+                    onClick={() =>
+                      window.dispatchEvent(new Event("kham:open-signin"))
+                    }
+                  >
+                    Sign in
+                  </button>{" "}
+                  to review a delivered purchase.
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </section>
       {related.length > 0 ? (
         <section className="mt-16">

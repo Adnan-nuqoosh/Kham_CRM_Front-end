@@ -1,14 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { Play, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LogOut,
+  Mail,
+  Phone,
+  Play,
+  ShoppingBag,
+  User,
+  UserCog,
+  X,
+} from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { friendlyApiError, storeApi } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import { customerToUser, useShop } from "@/lib/store";
+import { ButtonBusy, processingLabel } from "@/components/section-loaders";
 import {
   hasErrors,
-  inputClass,
+  isEmail,
   sanitizeEmail,
   sanitizePersonName,
   sanitizePhone,
@@ -17,41 +33,47 @@ import {
   type FieldErrors,
 } from "@/lib/validation";
 import { FieldError } from "@/components/field-error";
-import { Button } from "@/components/ui/button";
-
-const fieldInput =
-  "mt-2 h-11 w-full rounded-full border border-border bg-cream px-4 text-sm text-ink outline-none";
 
 export function SignInModal() {
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirm, setPasswordConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const user = useShop((s) => s.user);
   const setSession = useShop((s) => s.setSession);
   const syncWishlistFromApi = useShop((s) => s.syncWishlistFromApi);
   const signOut = useShop((s) => s.signOut);
   const locale = useShop((s) => s.locale);
+  const accountsEnabled = useShop((s) => s.customerAccountsEnabled);
   const copy = t(locale);
+  const ar = locale === "ar";
 
   useEffect(() => {
     const on = () => {
+      if (!useShop.getState().customerAccountsEnabled) return;
       setOpen(true);
+      setMode("login");
       setError(null);
+      setNotice(null);
       setFieldErrors({});
+      setShowPassword(false);
+      setShowConfirm(false);
     };
     window.addEventListener("kham:open-signin", on);
     return () => window.removeEventListener("kham:open-signin", on);
   }, []);
 
-  if (!open) return null;
+  if (!open || !accountsEnabled) return null;
 
   function clearField(key: string) {
     setFieldErrors((prev) => {
@@ -61,9 +83,51 @@ export function SignInModal() {
     });
   }
 
+  function switchMode(next: "login" | "register" | "forgot") {
+    setMode(next);
+    setError(null);
+    setNotice(null);
+    setFieldErrors({});
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
+
+    if (mode === "forgot") {
+      const nextErrors: FieldErrors = {};
+      if (!email.trim()) nextErrors.email = ar ? "البريد الإلكتروني مطلوب." : "Email is required.";
+      else if (!isEmail(email)) {
+        nextErrors.email = ar
+          ? "أدخل بريداً إلكترونياً صالحاً."
+          : "Enter a valid email address.";
+      }
+      setFieldErrors(nextErrors);
+      if (hasErrors(nextErrors)) return;
+      setBusy(true);
+      try {
+        await storeApi.forgotPassword({ email: email.trim() });
+        setNotice(
+          ar
+            ? "إذا كان هذا البريد مسجلاً، سيتم إرسال رابط إعادة التعيين."
+            : "If this email is registered, a password reset link will be sent.",
+        );
+      } catch (err) {
+        setError(
+          friendlyApiError(
+            err,
+            ar
+              ? "تعذر إرسال رابط إعادة التعيين."
+              : "Could not send a reset link.",
+          ),
+        );
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     const nextErrors =
       mode === "login"
         ? validateLogin({ email, password })
@@ -77,7 +141,9 @@ export function SignInModal() {
           });
     setFieldErrors(nextErrors);
     if (hasErrors(nextErrors)) {
-      setError("Please fix the highlighted fields.");
+      setError(
+        ar ? "يرجى تصحيح الحقول المحددة." : "Please fix the highlighted fields.",
+      );
       return;
     }
 
@@ -96,7 +162,7 @@ export function SignInModal() {
             });
       const session = res.data;
       setSession(customerToUser(session.customer), session.token);
-      await syncWishlistFromApi();
+      await syncWishlistFromApi({ mergeLocal: true });
       setOpen(false);
       setPassword("");
       setPasswordConfirm("");
@@ -125,216 +191,326 @@ export function SignInModal() {
         if (e.target === e.currentTarget) setOpen(false);
       }}
     >
-      <div className="flex max-h-[min(92dvh,40rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-paper shadow-2xl">
-        <div className="flex shrink-0 items-start justify-between gap-4 px-8 pb-2 pt-8">
-          <h2 className="font-display text-3xl leading-none text-ink">
-            {copy.account}
-          </h2>
+      <div className="auth-modal">
+        <div className="auth-modal-head">
+          <h2>{copy.account}</h2>
           <button
             type="button"
-            className="grid size-10 shrink-0 place-items-center rounded-full text-ink hover:bg-sand"
+            className="auth-modal-close"
             onClick={() => setOpen(false)}
-            aria-label="Close"
+            aria-label={ar ? "إغلاق" : "Close"}
           >
             <X className="size-5" strokeWidth={1.4} />
           </button>
         </div>
-        <div className="scrollbar-theme min-h-0 flex-1 overflow-y-auto overscroll-contain px-8 pb-8">
-        {user ? (
-          <div className="mt-6">
-            <p className="text-sm text-muted">
-              {locale === "ar" ? "مسجّل الدخول كـ" : "Signed in as"}
-            </p>
-            <p className="mt-2 font-display text-3xl leading-tight text-ink">
-              {user.name}
-            </p>
-            <p className="mt-1 text-sm text-muted">{user.email}</p>
-            <div className="mt-8 flex flex-col gap-3">
-              <Link
-                href="/account/orders"
-                onClick={() => setOpen(false)}
-                className="text-sm underline underline-offset-4"
-              >
-                {locale === "ar" ? "طلباتي" : "My orders"}
-              </Link>
-              <Button
-                variant="outline"
-                className="border-ink/20"
+        <div className="auth-modal-body scrollbar-theme">
+          {user ? (
+            <div className="auth-signed">
+              <div className="auth-signed-identity">
+                <div className="auth-signed-avatar" aria-hidden>
+                  {signedInInitials(user.name || user.email)}
+                </div>
+                <div className="min-w-0">
+                  <p className="auth-signed-kicker">
+                    {ar ? "مسجّل الدخول كـ" : "Signed in as"}
+                  </p>
+                  <p className="auth-signed-name">{user.name}</p>
+                  <p className="auth-signed-email">{user.email}</p>
+                </div>
+              </div>
+              <nav className="auth-signed-nav" aria-label={copy.account}>
+                <Link href="/account?tab=orders" onClick={() => setOpen(false)}>
+                  <ShoppingBag className="size-5" strokeWidth={1.5} />
+                  <span>{ar ? "طلباتي" : "My Orders"}</span>
+                  {ar ? (
+                    <ChevronLeft className="auth-signed-chevron" strokeWidth={1.5} />
+                  ) : (
+                    <ChevronRight className="auth-signed-chevron" strokeWidth={1.5} />
+                  )}
+                </Link>
+                <Link href="/account" onClick={() => setOpen(false)}>
+                  <UserCog className="size-5" strokeWidth={1.5} />
+                  <span>{ar ? "إعدادات الحساب" : "Account Settings"}</span>
+                  {ar ? (
+                    <ChevronLeft className="auth-signed-chevron" strokeWidth={1.5} />
+                  ) : (
+                    <ChevronRight className="auth-signed-chevron" strokeWidth={1.5} />
+                  )}
+                </Link>
+              </nav>
+              <button
+                type="button"
+                className="auth-signed-out"
                 onClick={() => {
                   void signOut();
                   setOpen(false);
                 }}
               >
-                {copy.signOut}
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <form className="mt-4 space-y-4" onSubmit={onSubmit} noValidate>
-            <div className="flex gap-2 text-xs uppercase tracking-[0.16em]">
-              <button
-                type="button"
-                className={
-                  mode === "login" ? "text-ink" : "text-muted hover:text-ink"
-                }
-                onClick={() => {
-                  setMode("login");
-                  setError(null);
-                  setFieldErrors({});
-                }}
-              >
-                Sign in
-              </button>
-              <span className="text-muted">/</span>
-              <button
-                type="button"
-                className={
-                  mode === "register" ? "text-ink" : "text-muted hover:text-ink"
-                }
-                onClick={() => {
-                  setMode("register");
-                  setError(null);
-                  setFieldErrors({});
-                }}
-              >
-                Register
+                <LogOut className="size-4" strokeWidth={1.7} />
+                {ar ? "خروج" : "Sign out"}
               </button>
             </div>
-            {mode === "register" ? (
-              <>
-                <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-                  First name
-                  <input
-                    value={firstName}
-                    onChange={(e) => {
-                      setFirstName(sanitizePersonName(e.target.value));
-                      clearField("firstName");
-                    }}
-                    autoComplete="given-name"
-                    aria-invalid={Boolean(fieldErrors.firstName)}
-                    className={inputClass(
-                      Boolean(fieldErrors.firstName),
-                      fieldInput,
-                    )}
-                  />
-                  <FieldError message={fieldErrors.firstName} />
-                </label>
-                <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-                  Last name
-                  <input
-                    value={lastName}
-                    onChange={(e) => {
-                      setLastName(sanitizePersonName(e.target.value));
-                      clearField("lastName");
-                    }}
-                    autoComplete="family-name"
-                    aria-invalid={Boolean(fieldErrors.lastName)}
-                    className={inputClass(
-                      Boolean(fieldErrors.lastName),
-                      fieldInput,
-                    )}
-                  />
-                  <FieldError message={fieldErrors.lastName} />
-                </label>
-                <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-                  Phone
-                  <input
-                    value={phone}
-                    onChange={(e) => {
-                      setPhone(sanitizePhone(e.target.value));
-                      clearField("phone");
-                    }}
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    placeholder="+20 100 000 0000"
-                    aria-invalid={Boolean(fieldErrors.phone)}
-                    className={inputClass(
-                      Boolean(fieldErrors.phone),
-                      fieldInput,
-                    )}
-                  />
-                  <FieldError message={fieldErrors.phone} />
-                </label>
-              </>
-            ) : null}
-            <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-              Email
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => {
-                  setEmail(sanitizeEmail(e.target.value));
-                  clearField("email");
-                }}
-                autoComplete="email"
-                aria-invalid={Boolean(fieldErrors.email)}
-                className={inputClass(Boolean(fieldErrors.email), fieldInput)}
-              />
-              <FieldError message={fieldErrors.email} />
-            </label>
-            <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-              Password
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  clearField("password");
-                }}
-                autoComplete={
-                  mode === "login" ? "current-password" : "new-password"
-                }
-                aria-invalid={Boolean(fieldErrors.password)}
-                className={inputClass(
-                  Boolean(fieldErrors.password),
-                  fieldInput,
-                )}
-              />
-              <FieldError message={fieldErrors.password} />
-              {mode === "register" ? (
-                <p className="mt-1 text-[11px] normal-case tracking-normal text-muted">
-                  At least 12 characters.
+          ) : (
+            <form className="auth-form" onSubmit={onSubmit} noValidate>
+              {mode !== "forgot" ? (
+                <div className="auth-tabs" role="tablist" aria-label={copy.account}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === "login"}
+                    className={`auth-tab${mode === "login" ? " is-active" : ""}`}
+                    onClick={() => switchMode("login")}
+                  >
+                    {ar ? "دخول" : "Sign In"}
+                  </button>
+                  <span className="auth-tab-sep" aria-hidden>
+                    /
+                  </span>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === "register"}
+                    className={`auth-tab${mode === "register" ? " is-active" : ""}`}
+                    onClick={() => switchMode("register")}
+                  >
+                    {ar ? "تسجيل" : "Register"}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="auth-back"
+                  onClick={() => switchMode("login")}
+                >
+                  {ar ? "العودة لتسجيل الدخول" : "Back to sign in"}
+                </button>
+              )}
+
+              {mode === "forgot" ? (
+                <p className="text-sm leading-relaxed text-[#2A3128]/75">
+                  {ar
+                    ? "أدخل بريدك الإلكتروني وسنرسل رابط إعادة تعيين كلمة المرور."
+                    : "Enter your email address and we will send a password reset link."}
                 </p>
               ) : null}
-            </label>
-            {mode === "register" ? (
-              <label className="block text-xs uppercase tracking-[0.16em] text-muted">
-                Confirm password
+
+              {mode === "register" ? (
+                <>
+                  <AuthField
+                    label={ar ? "الاسم الأول" : "First name"}
+                    error={fieldErrors.firstName}
+                    icon={<User className="size-4" strokeWidth={1.6} />}
+                  >
+                    <input
+                      value={firstName}
+                      onChange={(e) => {
+                        setFirstName(sanitizePersonName(e.target.value));
+                        clearField("firstName");
+                      }}
+                      autoComplete="given-name"
+                      placeholder={ar ? "الاسم الأول" : "Enter your first name"}
+                      aria-invalid={Boolean(fieldErrors.firstName)}
+                      className={`auth-input${fieldErrors.firstName ? " is-invalid" : ""}`}
+                    />
+                  </AuthField>
+                  <AuthField
+                    label={ar ? "اسم العائلة" : "Last name"}
+                    error={fieldErrors.lastName}
+                    icon={<User className="size-4" strokeWidth={1.6} />}
+                  >
+                    <input
+                      value={lastName}
+                      onChange={(e) => {
+                        setLastName(sanitizePersonName(e.target.value));
+                        clearField("lastName");
+                      }}
+                      autoComplete="family-name"
+                      placeholder={ar ? "اسم العائلة" : "Enter your last name"}
+                      aria-invalid={Boolean(fieldErrors.lastName)}
+                      className={`auth-input${fieldErrors.lastName ? " is-invalid" : ""}`}
+                    />
+                  </AuthField>
+                  <AuthField
+                    label={ar ? "الهاتف" : "Phone"}
+                    error={fieldErrors.phone}
+                    icon={<Phone className="size-4" strokeWidth={1.6} />}
+                  >
+                    <input
+                      value={phone}
+                      onChange={(e) => {
+                        setPhone(sanitizePhone(e.target.value));
+                        clearField("phone");
+                      }}
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="+20 100 000 0000"
+                      aria-invalid={Boolean(fieldErrors.phone)}
+                      className={`auth-input${fieldErrors.phone ? " is-invalid" : ""}`}
+                    />
+                  </AuthField>
+                </>
+              ) : null}
+
+              <AuthField
+                label={ar ? "البريد الإلكتروني" : "Email address"}
+                error={fieldErrors.email}
+                icon={<Mail className="size-4" strokeWidth={1.6} />}
+              >
                 <input
-                  type="password"
-                  value={passwordConfirm}
+                  type="email"
+                  value={email}
                   onChange={(e) => {
-                    setPasswordConfirm(e.target.value);
-                    clearField("passwordConfirm");
+                    setEmail(sanitizeEmail(e.target.value));
+                    clearField("email");
                   }}
-                  autoComplete="new-password"
-                  aria-invalid={Boolean(fieldErrors.passwordConfirm)}
-                  className={inputClass(
-                    Boolean(fieldErrors.passwordConfirm),
-                    fieldInput,
-                  )}
+                  autoComplete="email"
+                  placeholder={
+                    ar ? "أدخل بريدك الإلكتروني" : "Enter your email address"
+                  }
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  className={`auth-input${fieldErrors.email ? " is-invalid" : ""}`}
                 />
-                <FieldError message={fieldErrors.passwordConfirm} />
-              </label>
-            ) : null}
-            {error ? (
-              <p className="rounded-xl bg-sand/70 px-4 py-3 text-sm text-ink">
-                {error}
-              </p>
-            ) : null}
-            <Button type="submit" className="w-full" disabled={busy}>
-              {busy
-                ? "Please wait…"
-                : mode === "login"
-                  ? "Sign in"
-                  : "Create account"}
-            </Button>
-          </form>
-        )}
+              </AuthField>
+
+              {mode !== "forgot" ? (
+                <AuthField
+                  label={ar ? "كلمة المرور" : "Password"}
+                  error={fieldErrors.password}
+                  icon={<KeyRound className="size-4" strokeWidth={1.6} />}
+                >
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      clearField("password");
+                    }}
+                    autoComplete={
+                      mode === "login" ? "current-password" : "new-password"
+                    }
+                    placeholder={ar ? "أدخل كلمة المرور" : "Enter your password"}
+                    aria-invalid={Boolean(fieldErrors.password)}
+                    className={`auth-input has-toggle${fieldErrors.password ? " is-invalid" : ""}`}
+                  />
+                  <button
+                    type="button"
+                    className="auth-toggle"
+                    onClick={() => setShowPassword((v) => !v)}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" strokeWidth={1.6} />
+                    ) : (
+                      <Eye className="size-4" strokeWidth={1.6} />
+                    )}
+                    {showPassword ? (ar ? "إخفاء" : "Hide") : ar ? "إظهار" : "Show"}
+                  </button>
+                </AuthField>
+              ) : null}
+
+              {mode === "register" ? (
+                <>
+                  <p className="auth-hint">
+                    {ar ? "١٢ حرفاً على الأقل." : "At least 12 characters."}
+                  </p>
+                  <AuthField
+                    label={ar ? "تأكيد كلمة المرور" : "Confirm password"}
+                    error={fieldErrors.passwordConfirm}
+                    icon={<KeyRound className="size-4" strokeWidth={1.6} />}
+                  >
+                    <input
+                      type={showConfirm ? "text" : "password"}
+                      value={passwordConfirm}
+                      onChange={(e) => {
+                        setPasswordConfirm(e.target.value);
+                        clearField("passwordConfirm");
+                      }}
+                      autoComplete="new-password"
+                      placeholder={
+                        ar ? "أعد إدخال كلمة المرور" : "Re-enter your password"
+                      }
+                      aria-invalid={Boolean(fieldErrors.passwordConfirm)}
+                      className={`auth-input has-toggle${fieldErrors.passwordConfirm ? " is-invalid" : ""}`}
+                    />
+                    <button
+                      type="button"
+                      className="auth-toggle"
+                      onClick={() => setShowConfirm((v) => !v)}
+                    >
+                      {showConfirm ? (
+                        <EyeOff className="size-4" strokeWidth={1.6} />
+                      ) : (
+                        <Eye className="size-4" strokeWidth={1.6} />
+                      )}
+                      {showConfirm ? (ar ? "إخفاء" : "Hide") : ar ? "إظهار" : "Show"}
+                    </button>
+                  </AuthField>
+                </>
+              ) : null}
+
+              {mode === "login" ? (
+                <div className="auth-forgot">
+                  <button type="button" onClick={() => switchMode("forgot")}>
+                    {ar ? "نسيت كلمة المرور؟" : "Forgot password?"}
+                  </button>
+                </div>
+              ) : null}
+
+              {error ? <p className="auth-error">{error}</p> : null}
+              {notice ? <p className="auth-notice">{notice}</p> : null}
+
+              <button
+                type="submit"
+                className={busy ? "kham-cta auth-submit is-processing" : "kham-cta auth-submit"}
+                disabled={busy}
+              >
+                {busy ? (
+                  <ButtonBusy label={processingLabel(ar)} />
+                ) : mode === "login" ? (
+                  ar ? "دخول" : "Sign in"
+                ) : mode === "register" ? (
+                  ar ? "إنشاء حساب" : "Create account"
+                ) : ar ? (
+                  "إرسال الرابط"
+                ) : (
+                  "Send reset link"
+                )}
+                {!busy ? <ArrowRight className="size-4" strokeWidth={1.8} /> : null}
+              </button>
+            </form>
+          )}
         </div>
       </div>
     </div>
+  );
+}
+
+function signedInInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const letters = (parts[0]?.[0] || "") + (parts[1]?.[0] || "");
+  return (letters || "K").toUpperCase();
+}
+
+function AuthField({
+  label,
+  error,
+  icon,
+  children,
+}: {
+  label: string;
+  error?: string;
+  icon: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <label className="auth-field">
+      {label}
+      <span className="auth-input-wrap">
+        <span className="auth-input-icon">{icon}</span>
+        {children}
+      </span>
+      <FieldError message={error} />
+    </label>
   );
 }
 

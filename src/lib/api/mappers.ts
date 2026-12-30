@@ -11,6 +11,7 @@ export type UiProductVariant = {
   title: string;
   sku: string | null;
   barcode: string | null;
+  managerBarcode: string | null;
   capacity: string;
   scent: string;
   color: string;
@@ -84,6 +85,8 @@ export type UiCategory = {
   categoryId: number;
   label: string;
   labelAr: string;
+  description: string;
+  descriptionAr: string;
   image: string;
   slug: string;
   parentId: number | null;
@@ -159,6 +162,7 @@ export function mapProduct(p: StorefrontProduct): UiProduct {
     title: String(v.title ?? v.sku ?? ""),
     sku: v.sku ?? null,
     barcode: v.barcode?.trim() ? v.barcode.trim() : null,
+    managerBarcode: v.manager_barcode?.trim() ? v.manager_barcode.trim() : null,
     capacity:
       optionText(v.option_values, "capacity") ||
       optionText(v.option_values, "size"),
@@ -235,12 +239,13 @@ export function productMatchesQuery(product: UiProduct, query: string): boolean 
     return (
       variant.title.toLowerCase().includes(term) ||
       (variant.sku ?? "").toLowerCase().includes(term) ||
-      (variant.barcode ?? "").toLowerCase().includes(term)
+      (variant.barcode ?? "").toLowerCase().includes(term) ||
+      (variant.managerBarcode ?? "").toLowerCase().includes(term)
     );
   });
 }
 
-/** Exact barcode or SKU match, used when a scanner submits a code. */
+/** Exact barcode, manager barcode, or SKU match, used when a scanner submits a code. */
 export function findProductByCode(
   products: UiProduct[],
   code: string,
@@ -251,6 +256,7 @@ export function findProductByCode(
     product.variants.some(
       (variant) =>
         (variant.barcode ?? "").toLowerCase() === needle ||
+        (variant.managerBarcode ?? "").toLowerCase() === needle ||
         (variant.sku ?? "").toLowerCase() === needle,
     ),
   );
@@ -301,6 +307,8 @@ export function mapCategory(c: {
   slug: string;
   name: string;
   name_ar?: string | null;
+  description?: string | null;
+  description_ar?: string | null;
   image_url?: string | null;
   parent_id?: number | null;
 }): UiCategory {
@@ -310,6 +318,8 @@ export function mapCategory(c: {
     slug: c.slug,
     label: c.name,
     labelAr: c.name_ar || c.name,
+    description: c.description?.trim() || "",
+    descriptionAr: c.description_ar?.trim() || c.description?.trim() || "",
     image: mediaUrl(c.image_url) || "/images/products/night-cream.jpg",
     parentId: c.parent_id ?? null,
   };

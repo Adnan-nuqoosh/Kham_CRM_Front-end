@@ -13,7 +13,24 @@ import { useShop } from "@/lib/store";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ProductCard } from "@/components/product-card";
+import { SectionLoader } from "@/components/section-loaders";
 import { cn } from "@/lib/utils";
+
+const quizRequests = new Map<string, Promise<StorefrontQuizQuestion[]>>();
+
+function loadQuizQuestions(locale: "en" | "ar") {
+  const cached = quizRequests.get(locale);
+  if (cached) return cached;
+  const request = storeApi
+    .ritualQuizQuestions(locale)
+    .then((res) => res.data ?? [])
+    .catch((err) => {
+      quizRequests.delete(locale);
+      throw err;
+    });
+  quizRequests.set(locale, request);
+  return request;
+}
 
 export default function RitualQuiz() {
   const { products, marketId, getProduct, fetchProduct } = useCatalog();
@@ -29,10 +46,9 @@ export default function RitualQuiz() {
 
   useEffect(() => {
     let cancelled = false;
-    void storeApi
-      .ritualQuizQuestions(locale === "ar" ? "ar" : "en")
-      .then((res) => {
-        if (!cancelled) setQuestions(res.data ?? []);
+    void loadQuizQuestions(locale === "ar" ? "ar" : "en")
+      .then((rows) => {
+        if (!cancelled) setQuestions(rows);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -56,12 +72,16 @@ export default function RitualQuiz() {
         market_id: marketId,
         option_ids,
       });
-      const mapped: UiProduct[] = [];
-      for (const rec of res.data) {
-        let p = getProduct(rec.slug) || products.find((x) => x.id === rec.id);
-        if (!p) p = (await fetchProduct(rec.slug)) ?? undefined;
-        if (p) mapped.push(p);
-      }
+      const mapped = (
+        await Promise.all(
+          res.data.map(async (rec) => {
+            const local =
+              getProduct(rec.slug) || products.find((x) => x.id === rec.id);
+            if (local) return local;
+            return (await fetchProduct(rec.slug)) ?? undefined;
+          }),
+        )
+      ).filter((product): product is UiProduct => Boolean(product));
       setResult(mapped);
       setDone(true);
     } catch (err) {
@@ -124,7 +144,9 @@ export default function RitualQuiz() {
         )}
 
         {!done && !q && !loadError ? (
-          <p className="mt-10 text-sm text-muted">Loading quiz…</p>
+          <SectionLoader
+            label={locale === "ar" ? "جارٍ تحميل الاختبار" : "Loading quiz"}
+          />
         ) : null}
 
         {done && (

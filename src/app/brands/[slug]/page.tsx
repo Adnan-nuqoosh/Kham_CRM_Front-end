@@ -5,6 +5,8 @@ import { useParams } from "next/navigation";
 import { useCatalog } from "@/lib/catalog-data";
 import { useShop } from "@/lib/store";
 import { ProductCard } from "@/components/product-card";
+import { ProductSkeletonGrid, SectionLoader } from "@/components/section-loaders";
+import { bannerImage, ShopHeroBanner } from "@/components/shop-hero-banner";
 
 export default function BrandPage() {
   const params = useParams();
@@ -12,10 +14,11 @@ export default function BrandPage() {
   const { getBrand, productsByBrand, loading } = useCatalog();
   const brand = getBrand(slug);
   const locale = useShop((s) => s.locale);
+  const ar = locale === "ar";
   const list = productsByBrand(slug);
 
   if (loading && !brand) {
-    return <p className="px-6 py-20 text-center text-sm text-muted">Loading…</p>;
+    return <SectionLoader label={ar ? "جارٍ تحميل العلامة" : "Loading brand"} />;
   }
 
   if (!brand) {
@@ -29,27 +32,38 @@ export default function BrandPage() {
     );
   }
 
+  const title = ar ? brand.nameAr : brand.name;
+  const productImage = list.find(
+    (p) => p.image && !p.image.includes("placeholder"),
+  )?.image;
+  const description =
+    brand.story ||
+    (ar
+      ? `منتجات ${brand.nameAr} المختارة في خام القاهرة.`
+      : `A curated edit of ${brand.name} at KHAM Cairo.`);
+
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6">
-      <p className="text-[11px] uppercase tracking-[0.2em] text-muted">
-        <Link href="/brands" className="hover:text-ink">
-          Brands
-        </Link>
-      </p>
-      <h1 className="mt-2 font-display text-5xl">
-        {locale === "ar" ? brand.nameAr : brand.name}
-      </h1>
-      <p className="mt-3 text-sm text-muted">
-        {locale === "ar" ? brand.originAr : brand.origin}
-      </p>
-      <p className="mt-6 max-w-2xl text-sm leading-relaxed text-ink/80">
-        {brand.story}
-      </p>
-      <div className="mt-10 grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">
-        {list.map((p) => (
-          <ProductCard key={p.slug} product={p} />
-        ))}
-      </div>
+    <div className="mx-auto max-w-[1600px] px-[15px] py-10">
+      <ShopHeroBanner
+        title={title}
+        crumbs={[
+          { href: "/", label: ar ? "الرئيسية" : "Home" },
+          { href: "/brands", label: ar ? "العلامات" : "Brands" },
+          { label: title },
+        ]}
+        description={description}
+        image={bannerImage(brand.logo, productImage)}
+        fallbacks={[productImage]}
+      />
+      {loading && list.length === 0 ? (
+        <ProductSkeletonGrid className="mt-10" />
+      ) : (
+        <div className="mt-10 grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">
+          {list.map((p) => (
+            <ProductCard key={p.slug} product={p} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }

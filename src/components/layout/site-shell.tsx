@@ -2,8 +2,10 @@
 
 import { Toaster } from "sonner";
 import { useEffect, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { CartDrawer } from "@/components/cart-drawer";
-import { AnnouncementBar, Header, MobileNav } from "@/components/layout/header";
+import { HomeNewChrome } from "@/components/home-new/chrome";
+import { HomeNewScrollTop } from "@/components/home-new/scroll-top";
 import { Footer } from "@/components/layout/footer";
 import { SignInModal, StoryModal } from "@/components/modals";
 import { SearchOverlay } from "@/components/search-overlay";
@@ -13,6 +15,8 @@ import { useShop } from "@/lib/store";
 function ShellInner({ children }: { children: ReactNode }) {
   const locale = useShop((s) => s.locale);
   const hydrateAuth = useShop((s) => s.hydrateAuth);
+  const pathname = usePathname();
+  const isHome = pathname === "/";
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -24,12 +28,17 @@ function ShellInner({ children }: { children: ReactNode }) {
   }, [hydrateAuth]);
 
   return (
-    <div className="flex min-h-dvh flex-col bg-cream text-ink">
-      <AnnouncementBar />
-      <Header />
-      <MobileNav />
+    <div
+      className={
+        isHome
+          ? "relative flex min-h-dvh flex-col bg-white text-[#44583D]"
+          : "flex min-h-dvh flex-col bg-white text-ink"
+      }
+    >
+      <HomeNewChrome overlay={isHome} />
       <main className="flex-1">{children}</main>
       <Footer />
+      <HomeNewScrollTop />
       <CartDrawer />
       <SearchOverlay />
       <SignInModal />

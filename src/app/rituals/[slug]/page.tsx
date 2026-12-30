@@ -8,11 +8,34 @@ import { useCatalog } from "@/lib/catalog-data";
 import { useShop } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { ProductCard } from "@/components/product-card";
+import { SectionLoader } from "@/components/section-loaders";
+
+const ritualRequests = new Map<string, Promise<StorefrontRitual>>();
+
+function ritualCacheKey(slug: string, locale: "en" | "ar") {
+  return `${slug}|${locale}`;
+}
+
+function loadRitual(slug: string, locale: "en" | "ar") {
+  const key = ritualCacheKey(slug, locale);
+  const cached = ritualRequests.get(key);
+  if (cached) return cached;
+  const request = storeApi
+    .ritual(slug, locale)
+    .then((res) => res.data)
+    .catch((err) => {
+      ritualRequests.delete(key);
+      throw err;
+    });
+  ritualRequests.set(key, request);
+  return request;
+}
 
 export default function RitualDetailPage() {
   const params = useParams();
   const slug = String(params.slug ?? "");
   const locale = useShop((s) => s.locale);
+  const apiLocale = locale === "ar" ? "ar" : "en";
   const { getProduct, products } = useCatalog();
   const [ritual, setRitual] = useState<StorefrontRitual | null>(null);
   const [loading, setLoading] = useState(true);
@@ -22,15 +45,16 @@ export default function RitualDetailPage() {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    void storeApi
-      .ritual(slug)
-      .then((res) => {
-        if (!cancelled) setRitual(res.data);
+    void loadRitual(slug, apiLocale)
+      .then((data) => {
+        if (!cancelled) setRitual(data);
       })
       .catch(() => {
         if (!cancelled) {
           setRitual(null);
-          setError("Ritual not found.");
+          setError(
+            apiLocale === "ar" ? "الطقس غير موجود." : "Ritual not found.",
+          );
         }
       })
       .finally(() => {
@@ -39,11 +63,13 @@ export default function RitualDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, apiLocale]);
 
   if (loading) {
     return (
-      <p className="px-6 py-20 text-center text-sm text-muted">Loading ritual…</p>
+      <SectionLoader
+        label={locale === "ar" ? "جارٍ تحميل الطقس" : "Loading ritual"}
+      />
     );
   }
 
@@ -52,7 +78,9 @@ export default function RitualDetailPage() {
       <div className="mx-auto max-w-lg px-6 py-20 text-center">
         <h1 className="font-display text-4xl">{error || "Ritual not found"}</h1>
         <Link href="/rituals" className="mt-6 inline-block">
-          <Button>Back to rituals</Button>
+          <Button>
+            {locale === "ar" ? "العودة إلى الطقوس" : "Back to rituals"}
+          </Button>
         </Link>
       </div>
     );
@@ -70,7 +98,7 @@ export default function RitualDetailPage() {
     <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6">
       <p className="text-[11px] uppercase tracking-[0.2em] text-muted">
         <Link href="/rituals" className="hover:text-ink">
-          Rituals
+          {locale === "ar" ? "الطقوس" : "Rituals"}
         </Link>{" "}
         / {title}
       </p>
@@ -95,7 +123,7 @@ export default function RitualDetailPage() {
                 .map((step, i) => (
                   <li key={step.id ?? i} className="border-t border-border pt-5">
                     <p className="text-[11px] uppercase tracking-[0.16em] text-muted">
-                      Step {i + 1}
+                      {locale === "ar" ? `الخطوة ${i + 1}` : `Step ${i + 1}`}
                     </p>
                     <h2 className="mt-1 font-display text-2xl">{step.title}</h2>
                     <p className="mt-2 text-sm leading-relaxed text-ink/80">

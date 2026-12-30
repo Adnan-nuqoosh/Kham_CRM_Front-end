@@ -3,16 +3,19 @@
 import Link from "next/link";
 import { useCatalog } from "@/lib/catalog-data";
 import { useShop } from "@/lib/store";
+import { SectionLoader } from "@/components/section-loaders";
 
 export default function IngredientsPage() {
   const locale = useShop((s) => s.locale);
-  const { ingredients, loading } = useCatalog();
+  const { ingredients, ingredientsReady } = useCatalog();
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6">
       <h1 className="font-display text-5xl">Ingredients</h1>
-      {loading ? (
-        <p className="mt-10 text-sm text-muted">Loading…</p>
+      {!ingredientsReady ? (
+        <SectionLoader
+          label={locale === "ar" ? "جارٍ تحميل المكونات" : "Loading ingredients"}
+        />
       ) : ingredients.length === 0 ? (
         <p className="mt-10 text-sm text-muted">
           No ingredients in the API yet. Add them via store CMS.

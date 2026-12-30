@@ -2,15 +2,36 @@
 
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { findProductByCode, storeApi, mapProduct, type UiProduct } from "@/lib/api";
+import { findProductByCode, type UiProduct } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog-data";
+import { resolveMarketId } from "@/lib/markets";
+import { fetchStorefrontProducts } from "@/lib/storefront-product-query";
+import { useShop } from "@/lib/store";
 import { ProductCard } from "@/components/product-card";
+import {
+  InlineMicroSpinner,
+  ProductSkeletonGrid,
+  SectionLoader,
+} from "@/components/section-loaders";
 
 function SearchContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const q = searchParams.get("q") ?? "";
-  const { products, searchProducts } = useCatalog();
+  const brand = searchParams.get("brand") ?? undefined;
+  const category = searchParams.get("category") ?? undefined;
+  const sort = searchParams.get("sort") ?? undefined;
+  const locale = useShop((s) => s.locale);
+  const marketCode = useShop((s) => s.marketCode);
+  const ar = locale === "ar";
+  const bootstrapMarkets = useShop((s) => s.bootstrapMarkets);
+  const {
+    products,
+    categories,
+    searchProducts,
+    loading: catalogLoading,
+    marketId,
+  } = useCatalog();
   const [draft, setDraft] = useState(q);
   const [remote, setRemote] = useState<UiProduct[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -20,36 +41,54 @@ function SearchContent() {
   }, [q]);
 
   useEffect(() => {
-    if (!q.trim()) {
+    if (!q.trim() && !brand && !category) {
       setRemote([]);
+      setLoading(false);
+      return;
+    }
+    if (category && categories.length === 0 && catalogLoading) {
+      setLoading(true);
       return;
     }
     let cancelled = false;
     setLoading(true);
-    void storeApi
-      .products({ search: q, per_page: 48 })
-      .then((res) => {
-        if (!cancelled) setRemote(res.data.map(mapProduct));
-      })
-      .catch(() => {
+    void (async () => {
+      try {
+        await bootstrapMarkets();
+        const liveMarketId = resolveMarketId(marketCode) || marketId;
+        const rows = await fetchStorefrontProducts({
+          marketId: liveMarketId,
+          search: q,
+          brand,
+          category,
+          sort,
+          categories,
+        });
+        if (!cancelled) setRemote(rows);
+      } catch {
         if (!cancelled) setRemote(null);
-      })
-      .finally(() => {
+      } finally {
         if (!cancelled) setLoading(false);
-      });
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [q]);
+  }, [
+    q,
+    brand,
+    category,
+    sort,
+    catalogLoading,
+    categories,
+    marketCode,
+    marketId,
+    bootstrapMarkets,
+  ]);
 
   const list = useMemo(() => {
-    const local = searchProducts(q);
-    if (remote && remote.length > 0) {
-      const seen = new Set(remote.map((product) => product.slug));
-      return [...remote, ...local.filter((product) => !seen.has(product.slug))];
-    }
-    if (local.length > 0) return local;
-    return remote ?? [];
+    if (remote) return remote;
+    return searchProducts(q);
   }, [remote, q, searchProducts]);
 
   function submit(code: string) {
@@ -59,7 +98,13 @@ function SearchContent() {
       router.push(`/product/${exact.slug}`);
       return;
     }
-    router.push(next ? `/search?q=${encodeURIComponent(next)}` : "/search");
+    const params = new URLSearchParams();
+    if (next) params.set("q", next);
+    if (brand) params.set("brand", brand);
+    if (category) params.set("category", category);
+    if (sort) params.set("sort", sort);
+    const query = params.toString();
+    router.push(query ? `/search?${query}` : "/search");
   }
 
   return (
@@ -79,18 +124,28 @@ function SearchContent() {
           type="search"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Search or scan a barcode"
+          placeholder={
+            ar ? "ابحث عن منتجات وعلامات والمزيد" : "Search products, brands, and more"
+          }
           className="h-11 min-w-0 flex-1 rounded-full border border-border bg-paper px-4 text-sm outline-none placeholder:text-muted focus:border-olive/40"
         />
       </form>
-      <p className="mt-3 text-sm text-muted">
-        {loading ? "Searching…" : `${list.length} products`}
-      </p>
-      <div className="mt-10 grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">
-        {list.map((p) => (
-          <ProductCard key={p.slug} product={p} />
-        ))}
+      <div className="mt-3">
+        {loading ? (
+          <InlineMicroSpinner label="Searching products" />
+        ) : (
+          <p className="text-sm text-muted">{list.length} products</p>
+        )}
       </div>
+      {loading && list.length === 0 ? (
+        <ProductSkeletonGrid className="mt-10" />
+      ) : (
+        <div className="mt-10 grid grid-cols-2 gap-5 md:grid-cols-3 lg:grid-cols-4">
+          {list.map((p) => (
+            <ProductCard key={p.slug} product={p} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -98,7 +153,7 @@ function SearchContent() {
 export default function SearchPage() {
   return (
     <Suspense
-      fallback={<div className="px-6 py-12 text-sm text-muted">Loading…</div>}
+      fallback={<SectionLoader label="Loading search" />}
     >
       <SearchContent />
     </Suspense>

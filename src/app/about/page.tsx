@@ -1,20 +1,31 @@
 "use client";
 
 import Link from "next/link";
+import { ShopHeroBanner } from "@/components/shop-hero-banner";
 import { Button } from "@/components/ui/button";
+import { t } from "@/lib/i18n";
+import { useShop } from "@/lib/store";
 
 export default function AboutPage() {
+  const locale = useShop((s) => s.locale);
+  const copy = t(locale);
+  const ar = locale === "ar";
+  const title = copy.about;
+
   return (
-    <div>
-      <section className="relative min-h-[48vh] overflow-hidden">
-        <img src="/images/hero.jpg" alt="" className="absolute inset-0 size-full object-cover" />
-        <div className="absolute inset-0 bg-olive/45" />
-        <div className="relative mx-auto flex min-h-[48vh] max-w-[1440px] flex-col justify-end px-6 py-16 text-cream">
-          <p className="text-[11px] uppercase tracking-[0.24em]">The house</p>
-          <h1 className="mt-3 font-display text-5xl sm:text-6xl">Always authentic. Always curated.</h1>
-        </div>
-      </section>
-      <article className="mx-auto max-w-2xl px-6 py-16 text-sm leading-relaxed text-ink/80">
+    <div className="mx-auto max-w-[1600px] px-[15px] py-10">
+      <ShopHeroBanner
+        title={title}
+        crumbs={[
+          { href: "/", label: ar ? "الرئيسية" : "Home" },
+          { label: title },
+        ]}
+        description={
+          ar ? "أصيلة دائماً. منتقاة دائماً." : "Always authentic. Always curated."
+        }
+        image="/images/hero.jpg"
+      />
+      <article className="mx-auto max-w-2xl px-2 py-16 text-center text-sm leading-relaxed text-ink/80">
         <p className="font-display text-3xl leading-snug text-ink">
           KHAM Cairo is a marketplace, not a factory. We exist so that a bottle pressed in the
           Souss, a hydrosol distilled in Fayoum, an attar composed in Dubai can share a single
